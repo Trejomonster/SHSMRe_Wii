@@ -628,12 +628,12 @@ textos! {
         "Cursor ausblenden (Tastatur und Maus)",
         "カーソルを隠す (キーボードとマウス)";
     OcultarRatonAyuda:
-        "El círculo que se ve con Harry, y el ojo en primera persona",
-        "The circle shown with Harry, and the eye in first person",
-        "O círculo que aparece com o Harry, e o olho em primeira pessoa",
-        "Le cercle affiché avec Harry, et l'œil en vue subjective",
-        "Der Kreis bei Harry und das Auge in der Ich-Perspektive",
-        "ハリーの操作中に出る円と、一人称視点の目";
+        "Solo el círculo que se ve con Harry; el ojo se queda",
+        "Only the circle shown with Harry; the eye stays",
+        "Só o círculo que aparece com o Harry; o olho permanece",
+        "Seulement le cercle affiché avec Harry ; l'œil reste",
+        "Nur der Kreis bei Harry; das Auge bleibt",
+        "ハリーの操作中に出る円だけを隠し、目は残します";
     OcultarMando:
         "Ocultar cursor (Mando)",
         "Hide cursor (Controller)",

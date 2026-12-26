@@ -3492,10 +3492,10 @@ index 0000000..3f36187
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..ee2c3d3
+index 0000000..9d93051
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1238 @@
+@@ -0,0 +1,1225 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -4506,18 +4506,6 @@ index 0000000..ee2c3d3
 +  return {ReadFloat(address), ReadFloat(address + 4), ReadFloat(address + 8)};
 +}
 +
-+// In first person, the eyes can be Harry's or, at the doctor's, those of the patient. Then Harry is left
-+// somewhere out of the way.
-+bool IsSeenByHarry()
-+{
-+  const u32 manager = Read(CAMERA_MANAGER), player = Read(PLAYER_FRAME);
-+  if (!manager || !player)
-+    return false;
-+  const Vector eye = ReadVector(manager + CAMERA_FRAME + FRAME_POSITION);
-+  const Vector feet = ReadVector(player + FRAME_POSITION);
-+  return std::hypot(eye.x - feet.x, eye.y - feet.y, eye.z - feet.z) < 4;
-+}
-+
 +// The PlayStation 2 version of the game has the same camera, but turns the player with the right
 +// stick instead of with the pointer. These are its numbers. There the flashlight goes ahead of the
 +// turn, and comes back to the middle of the view when the stick is released.
@@ -4712,9 +4700,8 @@ index 0000000..ee2c3d3
 +  const bool hide_cursor = ciface::Unified::GetActiveStyle() == ciface::Unified::Style::Keyboard ?
 +                               s_picture.hide_cursor_keyboard :
 +                               s_picture.hide_cursor_gamepad;
-+  ciface::Unified::SetHiddenPointers(
-+      hide_cursor ? GetPointer(hud, CURSOR_AIM).texture : 0,
-+      hide_cursor && IsSeenByHarry() ? GetPointer(hud, CURSOR_LOOK).texture : 0);
++  // Only the circle. The eye of the first person scenes always stays.
++  ciface::Unified::SetHiddenPointer(hide_cursor ? GetPointer(hud, CURSOR_AIM).texture : 0);
 +  skipper.Update(hud, cursor);
 +  static NameTyper typer;
 +  typer.Update(hud);

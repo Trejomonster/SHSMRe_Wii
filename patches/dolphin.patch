@@ -5355,10 +5355,10 @@ index 0a431866e7..c5d6d3c24d 100644
      UpdateBatteryLevel();
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.cpp
 new file mode 100644
-index 0000000000..4abbc33e76
+index 0000000000..67a396f9ae
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.cpp
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,107 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/HostPointer.h"
@@ -5383,7 +5383,7 @@ index 0000000000..4abbc33e76
 +
 +std::atomic<bool> s_enabled = false;
 +std::array<std::atomic<u32>, MAX_GAME_POINTERS> s_textures{};
-+std::array<std::atomic<u32>, 2> s_hidden_textures{};
++std::atomic<u32> s_hidden_texture = 0;
 +std::atomic<u32> s_version = 0;
 +std::atomic<Clock::time_point> s_last_draw = Clock::time_point{};
 +
@@ -5408,15 +5408,14 @@ index 0000000000..4abbc33e76
 +  std::ranges::transform(pointers, s_textures.begin(), &GamePointer::texture);
 +}
 +
-+void SetHiddenPointers(u32 first, u32 second)
++void SetHiddenPointer(u32 texture)
 +{
-+  s_hidden_textures[0] = first;
-+  s_hidden_textures[1] = second;
++  s_hidden_texture = texture;
 +}
 +
 +bool IsHiddenPointer(u32 texture)
 +{
-+  return texture != 0 && (texture == s_hidden_textures[0] || texture == s_hidden_textures[1]);
++  return texture != 0 && texture == s_hidden_texture;
 +}
 +
 +bool IsHostPointer(u32 texture)
@@ -5469,7 +5468,7 @@ index 0000000000..4abbc33e76
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.h b/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.h
 new file mode 100644
-index 0000000000..f0ecd42c3a
+index 0000000000..302283ac16
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.h
 @@ -0,0 +1,59 @@
@@ -5515,8 +5514,8 @@ index 0000000000..f0ecd42c3a
 +
 +// From the game: every pointer that it may draw.
 +void SetGamePointers(std::span<const GamePointer, MAX_GAME_POINTERS> pointers);
-+// From the game: the textures of the pointers that aren't shown at all, or 0.
-+void SetHiddenPointers(u32 first, u32 second);
++// From the game: the texture of the pointer that isn't shown at all, or 0.
++void SetHiddenPointer(u32 texture);
 +
 +// From the renderer: whether the pointer with this texture is left out because the system shows it.
 +bool IsHostPointer(u32 texture);
