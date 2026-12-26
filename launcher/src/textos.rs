@@ -144,13 +144,6 @@ textos! {
         "Aucune copie sélectionnée.",
         "Noch keine Spielkopie ausgewählt.",
         "まだ選択されていません。";
-    BotonCarpeta:
-        "Seleccionar Carpeta",
-        "Select Folder",
-        "Selecionar Pasta",
-        "Choisir un Dossier",
-        "Ordner auswählen",
-        "フォルダを選択";
     BotonPreparar:
         "Preparar y Compilar",
         "Prepare & Build",
@@ -319,13 +312,6 @@ textos! {
         "En attente du démarrage...",
         "Warte auf Prozessstart...",
         "処理開始を待機しています...";
-    CambiarCarpeta:
-        "Cambiar Carpeta",
-        "Change Folder",
-        "Trocar Pasta",
-        "Changer Dossier",
-        "Ordner ändern",
-        "フォルダを変更";
     PrepararJuego:
         "Preparar Juego",
         "Prepare Game",
@@ -1272,26 +1258,26 @@ textos! {
         "Wähle deine legale Wii-Kopie (R5WEA4) und passe die Grundeinstellungen an.",
         "お持ちの Wii 正規ソフト (R5WEA4) を選択し、基本設定を行ってください。";
     CopiaTexto:
-        "Este launcher no incluye archivos del juego. Selecciona o arrastra aquí tu imagen de disco (ISO, WBFS, RVZ, WIA, CISO, GCZ) o tu carpeta extraída de R5WEA4 (edición Wii USA).",
-        "This launcher does not include game files. Select or drop your disc image (ISO, WBFS, RVZ, WIA, CISO, GCZ) or your extracted R5WEA4 folder (Wii USA).",
-        "Este launcher não inclui arquivos do jogo. Selecione ou arraste sua imagem de disco (ISO, WBFS, RVZ, WIA, CISO, GCZ) ou sua pasta extraída de R5WEA4 (Wii USA).",
-        "Ce lanceur n'inclut aucun fichier du jeu. Sélectionnez ou déposez votre image disque (ISO, WBFS, RVZ, WIA, CISO, GCZ) ou votre dossier extrait de R5WEA4 (Wii USA).",
-        "Dieser Launcher enthält keine Spieldateien. Wähle dein Disc-Abbild (ISO, WBFS, RVZ, WIA, CISO, GCZ) oder deinen entpackten R5WEA4-Ordner (Wii USA).",
-        "本ランチャーにはゲームファイルは含まれません。ディスクイメージ (ISO, WBFS, RVZ, WIA, CISO, GCZ) または展開済みの R5WEA4 (Wii 北米版) フォルダを選択してください。";
+        "Este launcher no incluye archivos del juego. Selecciona o arrastra aquí tu copia de R5WEA4 (edición Wii USA) en formato WBFS.",
+        "This launcher does not include game files. Select or drop your copy of R5WEA4 (Wii USA) in WBFS format.",
+        "Este launcher não inclui arquivos do jogo. Selecione ou arraste sua cópia de R5WEA4 (Wii USA) em formato WBFS.",
+        "Ce lanceur n'inclut aucun fichier du jeu. Sélectionnez ou déposez votre copie de R5WEA4 (Wii USA) au format WBFS.",
+        "Dieser Launcher enthält keine Spieldateien. Wähle deine Kopie von R5WEA4 (Wii USA) im WBFS-Format oder lege sie hier ab.",
+        "本ランチャーにはゲームファイルは含まれません。お持ちの R5WEA4 (Wii 北米版) の WBFS ファイルを選択またはドロップしてください。";
     CopiaArrastra:
-        "Arrastra aquí tu imagen de disco o carpeta del juego...",
-        "Drop your disc image or extracted game folder here...",
-        "Arraste aqui sua imagem de disco ou pasta do jogo...",
-        "Déposez ici votre image disque ou dossier du jeu...",
-        "Disc-Abbild oder Spielordner hier ablegen...",
-        "ディスクイメージまたは展開フォルダをここにドロップ...";
+        "Arrastra aquí tu archivo .wbfs...",
+        "Drop your .wbfs file here...",
+        "Arraste aqui seu arquivo .wbfs...",
+        "Déposez ici votre fichier .wbfs...",
+        ".wbfs-Datei hier ablegen...",
+        ".wbfs ファイルをここにドロップ...";
     BotonImagen:
-        "Seleccionar imagen (.wbfs / .iso)",
-        "Select image (.wbfs / .iso)",
-        "Selecionar imagem (.wbfs / .iso)",
-        "Choisir une image (.wbfs / .iso)",
-        "Abbild auswählen (.wbfs / .iso)",
-        "イメージを選択 (.wbfs / .iso)";
+        "Seleccionar imagen (.wbfs)",
+        "Select image (.wbfs)",
+        "Selecionar imagem (.wbfs)",
+        "Choisir une image (.wbfs)",
+        "Abbild auswählen (.wbfs)",
+        "イメージを選択 (.wbfs)";
     CambiarImagen:
         "Cambiar imagen",
         "Change image",
@@ -1446,6 +1432,13 @@ textos! {
         "Ce n'est pas une image disque Wii lisible.",
         "Kein lesbares Wii-Disc-Abbild.",
         "読み取り可能な Wii ディスクイメージではありません。";
+    SoloWbfs:
+        "Solo se admiten copias en formato WBFS (.wbfs).",
+        "Only copies in WBFS format (.wbfs) are supported.",
+        "Só são aceitas cópias em formato WBFS (.wbfs).",
+        "Seules les copies au format WBFS (.wbfs) sont prises en charge.",
+        "Nur Kopien im WBFS-Format (.wbfs) werden unterstützt.",
+        "WBFS 形式 (.wbfs) のコピーのみ対応しています。";
     CarpetaMala:
         "En esa carpeta no está el juego extraído (falta {0}).",
         "That folder does not contain the extracted game (missing {0}).",
@@ -1692,19 +1685,12 @@ textos! {
         "Die Datei existiert noch nicht.",
         "ファイルはまだ存在しません。";
     FiltroImagen:
-        "Imágenes de disco de Wii",
-        "Wii disc images",
-        "Imagens de disco de Wii",
-        "Images disque Wii",
-        "Wii-Disc-Abbilder",
-        "Wii ディスクイメージ";
-    FiltroTodo:
-        "Todos los archivos",
-        "All files",
-        "Todos os arquivos",
-        "Tous les fichiers",
-        "Alle Dateien",
-        "すべてのファイル";
+        "Imagen de Wii (WBFS)",
+        "Wii image (WBFS)",
+        "Imagem de Wii (WBFS)",
+        "Image Wii (WBFS)",
+        "Wii-Abbild (WBFS)",
+        "Wii イメージ (WBFS)";
 }
 
 /// Texto suelto, sin datos.

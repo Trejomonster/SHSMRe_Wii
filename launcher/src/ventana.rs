@@ -120,7 +120,7 @@ pub fn abrir(r: Rutas, pagina: Pagina) -> Win<()> {
         let equipo = sistema::equipo();
         let e = Estado {
             idioma, pagina, plegado: perfil::dato(&r, "sidebar_collapsed").as_deref() == Some("true"), menu: None,
-            ajustes: Ajustes::leer(&r, &equipo.monitores), sucio: false, escucha: None, escribe: None, origen: perfil::dato(&r, "game_copy").filter(|c| !c.is_empty()).map(PathBuf::from), copia: None, mirando: false,
+            ajustes: Ajustes::leer(&r, &equipo.monitores), sucio: false, escucha: None, escribe: None, origen: perfil::dato(&r, "game_copy").map(PathBuf::from).filter(|c| juego::es_wbfs(c)), copia: None, mirando: false,
             extraido: false, construido: false, novedad: false, obra: None, etapa: 0, tanto: 0.0, terminadas: 0, que: None, detalle: String::new(), registro: vec![],
             jugando: false, aviso: None, equipo, sobre: None, foco: None, scroll: 0.0, scroll_registro: 0.0,
         };
@@ -465,7 +465,7 @@ impl Ventana {
 
     /// La copia con la que se trabaja: la elegida o, si ya no esta, la que se extrajo de ella.
     fn fuente(&self) -> Option<PathBuf> {
-        self.e.origen.clone().filter(|o| o.exists()).or_else(|| self.e.extraido.then(|| self.r.a(self.r.juego)))
+        self.e.origen.clone().filter(|o| juego::es_wbfs(o) && o.exists()).or_else(|| self.e.extraido.then(|| self.r.a(self.r.juego)))
     }
 
     fn avisar(&mut self, f: Frase, bien: bool) {
@@ -512,11 +512,15 @@ impl Ventana {
     }
 
     fn elegida(&mut self, ruta: PathBuf) {
-        self.e.origen = Some(ruta.clone());
-        self.e.copia = None;
-        self.e.mirando = true;
         if self.e.pagina == Pagina::Inicio { self.ir(Pagina::Configuracion); }
-        mirar(&self.canal(), ruta);
+        self.e.mirando = juego::es_wbfs(&ruta);
+        self.e.origen = self.e.mirando.then(|| ruta.clone());
+        if self.e.mirando {
+            self.e.copia = None;
+            mirar(&self.canal(), ruta);
+        } else {
+            self.e.copia = Some(juego::Informe { ruta, bien: false, resumen: frase!(SoloWbfs), pruebas: vec![] });
+        }
         self.cambiar();
     }
 
@@ -619,12 +623,12 @@ impl Ventana {
         self.cambiar();
     }
 
-    fn elegir(&self, carpeta: bool) {
+    fn elegir(&self) {
         // En su propio hilo: mientras se elige, esta ventana sigue pintandose.
         let (h, i, c) = (self.h.0 as isize, self.e.idioma, self.canal());
         thread::spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
-            c.mandar(Aviso::Elegida(sistema::elegir(HWND(h as _), carpeta, i)));
+            c.mandar(Aviso::Elegida(sistema::elegir(HWND(h as _), i)));
         });
     }
 
@@ -675,8 +679,7 @@ impl Ventana {
                 self.resultado(r, Some(if a == Accion::Guardar { frase!(Guardados) } else { frase!(Restablecidos) }));
                 return self.cambiar();
             }
-            Accion::Imagen => self.elegir(false),
-            Accion::Carpeta => self.elegir(true),
+            Accion::Imagen => self.elegir(),
             Accion::Preparar => self.preparar(false),
             Accion::DesdeCero => self.preparar(true),
             Accion::Cancelar => if let Some(o) = &self.e.obra { o.cancelar(); },

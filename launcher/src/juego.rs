@@ -33,6 +33,11 @@ fn lee(ruta: &Path) -> Result<Vec<u8>, Frase> {
 }
 fn nombre(ruta: &Path) -> String { ruta.file_name().unwrap_or_default().to_string_lossy().into_owned() }
 
+/// El unico formato de imagen que se admite.
+pub fn es_wbfs(ruta: &Path) -> bool {
+    ruta.extension().is_some_and(|e| e.eq_ignore_ascii_case("wbfs")) && !ruta.is_dir()
+}
+
 /// Lo que hace falta saber de una copia, venga de una imagen o de una carpeta.
 struct Copia {
     cabecera: Vec<u8>, // los primeros bytes de boot.bin
@@ -67,6 +72,9 @@ fn mirar(ruta: &Path) -> Result<Copia, Frase> {
             fst: sha256(&lee(&ruta.join("sys/fst.bin"))?),
             tamanos,
         });
+    }
+    if !es_wbfs(ruta) {
+        return Err(frase!(SoloWbfs));
     }
     let mut p = abrir(ruta)?;
     let meta = p.meta().map_err(|_| frase!(NoLegible))?;

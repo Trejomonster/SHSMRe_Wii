@@ -132,20 +132,15 @@ pub fn equipo() -> Equipo {
     Equipo { vulkan: true, grafica, procesador, monitor: monitor(), monitores: crate::pantalla::monitores(), salidas: crate::salidas::lista() }
 }
 
-/// Dialogo de Windows para elegir la imagen del disco o la carpeta.
-pub fn elegir(ventana: HWND, carpeta: bool, idioma: usize) -> Option<PathBuf> {
+/// Dialogo de Windows para elegir la imagen del disco.
+pub fn elegir(ventana: HWND, idioma: usize) -> Option<PathBuf> {
     unsafe {
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let op = d.GetOptions().ok()?;
-        d.SetOptions(op | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | if carpeta { FOS_PICKFOLDERS } else { FILEOPENDIALOGOPTIONS(0) }).ok()?;
-        d.SetTitle(&HSTRING::from(t(idioma, if carpeta { T::BotonCarpeta } else { T::BotonImagen }))).ok()?;
-        let (a, b) = (HSTRING::from(t(idioma, T::FiltroImagen)), HSTRING::from(t(idioma, T::FiltroTodo)));
-        if !carpeta {
-            d.SetFileTypes(&[
-                COMDLG_FILTERSPEC { pszName: PCWSTR(a.as_ptr()), pszSpec: w!("*.iso;*.wbfs;*.rvz;*.wia;*.ciso;*.gcz;*.gcm;*.nfs;*.wbf1") },
-                COMDLG_FILTERSPEC { pszName: PCWSTR(b.as_ptr()), pszSpec: w!("*.*") },
-            ]).ok()?;
-        }
+        d.SetOptions(op | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST).ok()?;
+        d.SetTitle(&HSTRING::from(t(idioma, T::BotonImagen))).ok()?;
+        let a = HSTRING::from(t(idioma, T::FiltroImagen));
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(a.as_ptr()), pszSpec: w!("*.wbfs") }]).ok()?;
         d.Show(Some(ventana)).ok()?;
         ruta(d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?)
     }

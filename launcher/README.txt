@@ -2,8 +2,8 @@ SHSMRe_Wii - SILENT HILL: SHATTERED MEMORIES (Wii) FOR PC
 
 ENGLISH
 -------
-This program contains no game files. You need YOUR OWN copy of the US Wii release (disc ID R5WEA4) as
-ISO, WBFS, RVZ, WIA, CISO or GCZ, or already extracted to a folder.
+This program contains no game files. You need YOUR OWN copy of the US Wii release (disc ID R5WEA4) in
+WBFS format.
 
   1. Open SHSMRe_Wii.exe
   2. In Setup, select your copy or drop it on the window.
@@ -55,7 +55,7 @@ https://github.com/Trejomonster/SHSMRe_Wii
 ESPAÑOL
 -------
 Este programa no trae nada del juego. Necesitas TU copia de la edición de Wii de Estados Unidos
-(identificador R5WEA4) en ISO, WBFS, RVZ, WIA, CISO o GCZ, o ya extraída en una carpeta.
+(identificador R5WEA4) en formato WBFS.
 
   1. Abre SHSMRe_Wii.exe
   2. En Configuración, elige tu copia o arrástrala a la ventana.

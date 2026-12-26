@@ -33,7 +33,7 @@ pub enum Accion {
     Barra(Barra),
     /// La casilla donde se escribe el numero de esa barra.
     Numero(Barra),
-    Imagen, Carpeta, Preparar, DesdeCero, Cancelar, Jugar, JugarInicio,
+    Imagen, Preparar, DesdeCero, Cancelar, Jugar, JugarInicio,
     Completa(bool), Vsync(bool), Filtro(bool), Suavizado(bool), OcultarRaton(bool), OcultarMando(bool), Nieve(bool), Consola(bool), Intro(usize, bool), Guardar, Restablecer,
     /// Esperar a que se pulse la tecla nueva de esa funcion.
     Tecla(usize), TeclasDeFabrica,
@@ -746,7 +746,7 @@ impl<'a> Ui<'a> {
                 self.p.texto(&ruta, x + 12.0, y + h + 9.0, w - 24.0, lr);
             }
             h += hr + 12.0;
-            let mut b = vec![(T::BotonImagen, Accion::Imagen, Estilo::Normal, !e.ocupado()), (T::BotonCarpeta, Accion::Carpeta, Estilo::Normal, !e.ocupado())];
+            let mut b = vec![(T::BotonImagen, Accion::Imagen, Estilo::Normal, !e.ocupado())];
             if e.copia_buena() && !e.listo() { b.push((T::BotonPreparar, Accion::Preparar, Estilo::Principal, !e.ocupado())); }
             h += self.botones(x, y + h, w, false, &b);
             if let Some(co) = e.copia.as_ref().filter(|c| !c.pruebas.is_empty()) {
@@ -861,7 +861,7 @@ impl<'a> Ui<'a> {
             }
             h += 9.0 + 8.0 + 12.0;
             let libre = !e.ocupado();
-            let mut b = vec![(T::CambiarImagen, Accion::Imagen, Estilo::Normal, libre), (T::CambiarCarpeta, Accion::Carpeta, Estilo::Normal, libre), (T::PrepararJuego, Accion::Preparar, Estilo::Principal, libre), (T::DesdeCero, Accion::DesdeCero, Estilo::Normal, libre)];
+            let mut b = vec![(T::CambiarImagen, Accion::Imagen, Estilo::Normal, libre), (T::PrepararJuego, Accion::Preparar, Estilo::Principal, libre), (T::DesdeCero, Accion::DesdeCero, Estilo::Normal, libre)];
             if e.obra.is_some() { b.push((T::Cancelar, Accion::Cancelar, Estilo::Peligro, true)); }
             h += self.botones(x, y + h, w, false, &b) + 12.0;
             if self.ve() { self.registro(rect(x, y + h, w, 185.0)); }

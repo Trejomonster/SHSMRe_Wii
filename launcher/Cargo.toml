@@ -11,7 +11,7 @@ name = "SHSMRe_Wii"
 path = "src/main.rs"
 
 [dependencies]
-# Lee las copias del disco: ISO, WBFS, RVZ, WIA, CISO, GCZ y NFS.
+# Lee la copia del disco. El launcher solo admite WBFS.
 nod = "1.4.4"
 sha2 = "0.11"
 miniz_oxide = "0.8"
