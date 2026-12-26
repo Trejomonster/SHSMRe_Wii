@@ -50,7 +50,7 @@ Resumen de funciones; consulta [SETTINGS](docs/SETTINGS.md) para los controles y
 
 <p align="center"><img src="docs/images/languages.jpg" alt="Inglés, español y francés"><br><sub>Inglés, español y francés</sub></p>
 
-<p align="center"><img src="docs/images/ultrawide-32x9.jpg" alt="La cafetería en 32:9"><br><sub>Ultrapanorámico 32:9</sub></p>
+<p align="center"><img src="docs/images/aspect-ratios.jpg" alt="La misma escena en 16:10, 16:9, 21:9 y 32:9"><br><sub>La misma escena en 16:10, 16:9, 21:9 y 32:9</sub></p>
 
 ## Cómo empezar
 

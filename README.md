@@ -50,7 +50,7 @@ The highlights below; see [SETTINGS](docs/SETTINGS.md) for controls and every op
 
 <p align="center"><img src="docs/images/languages.jpg" alt="English, Spanish and French"><br><sub>English, Spanish and French</sub></p>
 
-<p align="center"><img src="docs/images/ultrawide-32x9.jpg" alt="The diner at 32:9"><br><sub>32:9 ultrawide</sub></p>
+<p align="center"><img src="docs/images/aspect-ratios.jpg" alt="The same scene at 16:10, 16:9, 21:9 and 32:9"><br><sub>The same scene at 16:10, 16:9, 21:9 and 32:9</sub></p>
 
 ## Get playing
 
