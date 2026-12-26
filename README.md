@@ -1,6 +1,6 @@
 <h1 align="center">SHSMRe_Wii — Silent Hill: Shattered Memories Wii Recompiled</h1>
 
-<p align="center"><img src="docs/images/cover.jpg" alt="SHSMRe_Wii — Silent Hill: Shattered Memories Wii Recompiled (Windows x64, Vulkan)"></p>
+<p align="center"><img src="docs/images/cover-wii.jpg" alt="SHSMRe_Wii — Silent Hill: Shattered Memories Wii Recompiled (Windows x64, Vulkan)"></p>
 
 <p align="center">
   <b>English</b> · <a href="README_ES.md">Español</a>
