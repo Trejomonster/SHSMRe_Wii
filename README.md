@@ -43,14 +43,22 @@ The highlights below; see [SETTINGS](docs/SETTINGS.md) for controls and every op
 | Photo mode | Saved states |
 | ![Calls through the DualSense speaker](docs/images/phone-call.jpg) | ![Launcher](docs/images/launcher-home.jpg) |
 | Calls through the DualSense speaker | Launcher |
-| ![Shot in photo mode](docs/images/photo-1.jpg) | ![Shot in photo mode](docs/images/photo-2.jpg) |
-| Shot in photo mode | Shot in photo mode |
 
 <p align="center"><img src="docs/images/button-prompts.jpg" alt="Buttons for keyboard and mouse, DualSense and Xbox"><br><sub>Buttons for keyboard and mouse, DualSense and Xbox</sub></p>
 
 <p align="center"><img src="docs/images/languages.jpg" alt="English, Spanish and French"><br><sub>English, Spanish and French</sub></p>
 
 <p align="center"><img src="docs/images/aspect-ratios.jpg" alt="The same scene at 16:10, 16:9, 21:9 and 32:9"><br><sub>The same scene at 16:10, 16:9, 21:9 and 32:9</sub></p>
+
+## Photo mode
+
+Taken in the game with its own photo mode.
+
+| ![The doctor's office](docs/images/photo-kaufmann.jpg) | ![Cybil at the diner](docs/images/photo-cybil.jpg) | ![A police car at night](docs/images/photo-street.jpg) |
+| :--: | :--: | :--: |
+
+| ![Close-up](docs/images/photo-1.jpg) | ![Low angle](docs/images/photo-2.jpg) |
+| :--: | :--: |
 
 ## Get playing
 

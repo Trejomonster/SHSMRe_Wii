@@ -23,13 +23,13 @@ index d65d556..36be3af 100644
      set_property(TARGET dolrecomp PROPERTY LINKER_LANGUAGE CXX)
 diff --git a/src/app/dolrecomp.rc b/src/app/dolrecomp.rc
 new file mode 100644
-index 0000000..4475ded
+index 0000000..d5633af
 --- /dev/null
 +++ b/src/app/dolrecomp.rc
 @@ -0,0 +1,25 @@
 +1 VERSIONINFO
-+FILEVERSION 1,0,0,0
-+PRODUCTVERSION 1,0,0,0
++FILEVERSION 0,9,0,0
++PRODUCTVERSION 0,9,0,0
 +FILEOS 0x40004
 +FILETYPE 1
 +BEGIN
@@ -39,12 +39,12 @@ index 0000000..4475ded
 +    BEGIN
 +      VALUE "CompanyName", "SHSM-Wii (unofficial fan project)"
 +      VALUE "FileDescription", "DolRecomp - PowerPC to C translator"
-+      VALUE "FileVersion", "1.0.0"
++      VALUE "FileVersion", "0.9.0"
 +      VALUE "InternalName", "dolrecomp"
 +      VALUE "LegalCopyright", "Free software under the GNU GPL v3. Based on DolRecomp."
 +      VALUE "OriginalFilename", "dolrecomp.exe"
 +      VALUE "ProductName", "Shattered Memories PC Recomp"
-+      VALUE "ProductVersion", "1.0.0"
++      VALUE "ProductVersion", "0.9.0"
 +    END
 +  END
 +  BLOCK "VarFileInfo"

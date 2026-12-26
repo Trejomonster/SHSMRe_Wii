@@ -43,14 +43,22 @@ Resumen de funciones; consulta [SETTINGS](docs/SETTINGS.md) para los controles y
 | Modo foto | Estados guardados |
 | ![Llamadas por el altavoz del DualSense](docs/images/phone-call.jpg) | ![Launcher](docs/images/launcher-home.jpg) |
 | Llamadas por el altavoz del DualSense | Launcher |
-| ![Hecha con el modo foto](docs/images/photo-1.jpg) | ![Hecha con el modo foto](docs/images/photo-2.jpg) |
-| Hecha con el modo foto | Hecha con el modo foto |
 
 <p align="center"><img src="docs/images/button-prompts.jpg" alt="Botones de teclado y ratón, DualSense y Xbox"><br><sub>Botones de teclado y ratón, DualSense y Xbox</sub></p>
 
 <p align="center"><img src="docs/images/languages.jpg" alt="Inglés, español y francés"><br><sub>Inglés, español y francés</sub></p>
 
 <p align="center"><img src="docs/images/aspect-ratios.jpg" alt="La misma escena en 16:10, 16:9, 21:9 y 32:9"><br><sub>La misma escena en 16:10, 16:9, 21:9 y 32:9</sub></p>
+
+## Modo foto
+
+Hechas dentro del juego con su propio modo foto.
+
+| ![El consultorio](docs/images/photo-kaufmann.jpg) | ![Cybil en la cafetería](docs/images/photo-cybil.jpg) | ![Un coche de policía de noche](docs/images/photo-street.jpg) |
+| :--: | :--: | :--: |
+
+| ![Primer plano](docs/images/photo-1.jpg) | ![Contrapicado](docs/images/photo-2.jpg) |
+| :--: | :--: |
 
 ## Cómo empezar
 
