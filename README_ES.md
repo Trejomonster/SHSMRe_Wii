@@ -29,11 +29,23 @@ La versión de Wii de *Silent Hill: Shattered Memories* funcionando en Windows c
 - FOV, filtro de estática, filtrado anisotrópico, MSAA, panel de rendimiento (`F3`), escenas e intros que se pueden omitir.
 - Juego en inglés, español y francés. El launcher, también en portugués, alemán y japonés.
 
-| ![Ajustes de vídeo en la pausa](docs/images/pause-video.jpg) | ![Modo foto](docs/images/photo-mode.jpg) |
+## Capturas
+
+| ![Hasta 240 FPS, con panel de rendimiento](docs/images/240fps.jpg) | ![Imagen más nítida, hasta 8K](docs/images/gameplay.jpg) |
 | :--: | :--: |
-| Ajustes dentro del menú de pausa | Modo foto |
-| ![Estados guardados](docs/images/saved-states.jpg) | ![Launcher](docs/images/launcher-home.jpg) |
-| Estados guardados | Launcher |
+| Hasta 240 FPS, con panel de rendimiento | Imagen más nítida, hasta 8K |
+| ![Ajustes dentro del menú de pausa](docs/images/pause-video.jpg) | ![Teclas configurables](docs/images/remap-keys.jpg) |
+| Ajustes dentro del menú de pausa | Teclas configurables |
+| ![Modo foto](docs/images/photo-mode.jpg) | ![Estados guardados](docs/images/saved-states.jpg) |
+| Modo foto | Estados guardados |
+| ![Llamadas por el altavoz del DualSense](docs/images/phone-call.jpg) | ![Launcher](docs/images/launcher-home.jpg) |
+| Llamadas por el altavoz del DualSense | Launcher |
+| ![Hecha con el modo foto](docs/images/photo-1.jpg) | ![Hecha con el modo foto](docs/images/photo-2.jpg) |
+| Hecha con el modo foto | Hecha con el modo foto |
+
+<p align="center"><img src="docs/images/button-prompts.jpg" alt="Botones de teclado y ratón, DualSense y Xbox"><br><sub>Botones de teclado y ratón, DualSense y Xbox</sub></p>
+
+<p align="center"><img src="docs/images/languages.jpg" alt="Inglés, español y francés"><br><sub>Inglés, español y francés</sub></p>
 
 ## Jugar
 

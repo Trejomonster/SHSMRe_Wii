@@ -29,11 +29,23 @@ The Wii version of *Silent Hill: Shattered Memories* running on Windows as a nat
 - FOV, static filter, anisotropic filtering, MSAA, performance overlay (`F3`), skippable cutscenes and intros.
 - Game in English, Spanish and French. Launcher also in Portuguese, German and Japanese.
 
-| ![Video settings in the pause menu](docs/images/pause-video.jpg) | ![Photo mode](docs/images/photo-mode.jpg) |
+## Screenshots
+
+| ![Up to 240 FPS, with a performance overlay](docs/images/240fps.jpg) | ![Sharper picture, up to 8K](docs/images/gameplay.jpg) |
 | :--: | :--: |
-| Settings inside the pause menu | Photo mode |
-| ![Saved states](docs/images/saved-states.jpg) | ![Launcher](docs/images/launcher-home.jpg) |
-| Saved states | Launcher |
+| Up to 240 FPS, with a performance overlay | Sharper picture, up to 8K |
+| ![Settings inside the pause menu](docs/images/pause-video.jpg) | ![Remappable keys](docs/images/remap-keys.jpg) |
+| Settings inside the pause menu | Remappable keys |
+| ![Photo mode](docs/images/photo-mode.jpg) | ![Saved states](docs/images/saved-states.jpg) |
+| Photo mode | Saved states |
+| ![Calls through the DualSense speaker](docs/images/phone-call.jpg) | ![Launcher](docs/images/launcher-home.jpg) |
+| Calls through the DualSense speaker | Launcher |
+| ![Shot in photo mode](docs/images/photo-1.jpg) | ![Shot in photo mode](docs/images/photo-2.jpg) |
+| Shot in photo mode | Shot in photo mode |
+
+<p align="center"><img src="docs/images/button-prompts.jpg" alt="Buttons for keyboard and mouse, DualSense and Xbox"><br><sub>Buttons for keyboard and mouse, DualSense and Xbox</sub></p>
+
+<p align="center"><img src="docs/images/languages.jpg" alt="English, Spanish and French"><br><sub>English, Spanish and French</sub></p>
 
 ## Play
 
