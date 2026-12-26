@@ -1,35 +1,38 @@
-<h1 align="center">SHSMRe_Wii</h1>
-<p align="center"><b>Silent Hill: Shattered Memories (Wii), recompilado estáticamente para PC</b></p>
+<h1 align="center">SHSMRe_Wii — Silent Hill: Shattered Memories Wii Recompiled</h1>
 
-<p align="center"><img src="docs/images/ultrawide-32x9.jpg" alt="La cafetería en 32:9"></p>
-
-<p align="center"><a href="README.md">English</a> · <b>Español</b></p>
+<p align="center"><img src="docs/images/cover.jpg" alt="SHSMRe_Wii — Silent Hill: Shattered Memories Wii Recompiled (Windows x64, Vulkan)"></p>
 
 <p align="center">
-  <img alt="Windows x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6?style=flat-square">
-  <img alt="Vulkan" src="https://img.shields.io/badge/Vulkan-AC162C?style=flat-square&logo=vulkan&logoColor=white">
-  <img alt="R5WEA4" src="https://img.shields.io/badge/R5WEA4-Wii%20USA-1F6FEB?style=flat-square">
-  <img alt="GPL-3.0" src="https://img.shields.io/badge/GPL--3.0-3DA639?style=flat-square">
+  <a href="README.md">English</a> · <b>Español</b>
 </p>
 
-La versión de Wii de *Silent Hill: Shattered Memories* funcionando en Windows como programa nativo, con teclado y ratón, cualquier mando, pantallas ultrapanorámicas y hasta 240 FPS.
+<p align="center">
+  <img alt="Plataforma" src="https://img.shields.io/badge/Plataforma-Windows%20x64-0078D6?style=flat-square&logo=windows&logoColor=white">
+  <img alt="Renderizador" src="https://img.shields.io/badge/Renderizador-Vulkan-AC162C?style=flat-square&logo=vulkan&logoColor=white">
+  <img alt="Objetivo" src="https://img.shields.io/badge/Objetivo-R5WEA4%20(USA)-1F6FEB?style=flat-square">
+  <img alt="Licencia" src="https://img.shields.io/badge/Licencia-GPL--3.0-3DA639?style=flat-square">
+</p>
 
-> **Pon tu propia copia.** Ni este repositorio ni sus descargas traen archivos del juego. Necesitas tu propio volcado del disco de Wii de Estados Unidos (`R5WEA4`, revisión 0). El launcher lo comprueba y construye el juego en tu PC.
+> **Trae tu propia copia del disco.** Necesitas tu propio volcado de *Silent Hill: Shattered Memories* para Wii, **edición USA (`R5WEA4`, revisión 0)**.
+> Este repositorio **no incluye imágenes de disco, código del juego, assets ni el juego compilado**, y tampoco facilita obtenerlos. Todo lo específico del juego se genera en tu PC a partir de tu propia copia.
+
+## ¿Qué es esto?
+
+La versión de Wii de *Silent Hill: Shattered Memories* recompilada estáticamente para Windows x64. DolRecomp traduce por adelantado el código PowerPC del juego a C, que se compila y corre de forma nativa. El resto de la consola (GPU, audio, sistema) lo pone ModernGekko, un runtime basado en un núcleo de Dolphin modificado, con renderizador **Vulkan**.
 
 ## Qué añade
 
-- **Hasta 240 FPS** a la velocidad original del juego.
-- **16:9, 16:10, 21:9 y 32:9**, mostrando más escena en vez de estirarla. De 720p a 8K, con escala de renderizado del 50 al 200 %.
-- **Teclado y ratón** con puntería 1:1 y teclas configurables, además de mandos **DualSense, Xbox y Nintendo**. Los botones en pantalla son los de lo que estés usando.
-- **Movimientos del mando de Wii sustituidos** por botones, joysticks o el ratón: puertas, repisas, objetos, zafarse de enemigos.
-- **Llamadas por el altavoz del DualSense** (USB) o por cualquier otra salida de audio.
-- **Modo foto**: cámara libre, ángulos, lente, profundidad de campo, 13 filtros y marcos.
-- **Estados guardados** con miniatura: `F5` guarda y `F7` carga. Se conservan los 20 últimos.
-- **Pestañas de Vídeo, Audio y Controles dentro de los menús del juego**, con efecto inmediato.
-- FOV, filtro de estática, filtrado anisotrópico, MSAA, panel de rendimiento (`F3`), escenas e intros que se pueden omitir.
-- Juego en inglés, español y francés. El launcher, también en portugués, alemán y japonés.
+Resumen de funciones; consulta [SETTINGS](docs/SETTINGS.md) para los controles y todas las opciones.
 
-## Capturas
+- **Hasta 240 FPS** a la velocidad original del juego, con panel de rendimiento (`F3`).
+- **Cualquier pantalla:** `16:9`, `16:10`, `21:9` y `32:9` mostrando más escena, de 720p a 8K, con escala de renderizado del 50 al 200 %, filtrado anisotrópico 16×, MSAA, FOV y filtro de estática.
+- **Teclado y ratón:** puntería 1:1, teclas configurables y menús completos. Los gestos de Wii pasan a ser botones, joysticks o movimientos del ratón.
+- **Mandos DualSense, Xbox y Nintendo:** los botones en pantalla cambian según lo que uses.
+- **Altavoz del DualSense:** las llamadas suenan en el mando (USB) o en cualquier salida de audio, con volumen y ganancia propios.
+- **Modo foto:** cámara libre, ángulos, lente, profundidad de campo, 13 filtros y marcos.
+- **Estados guardados:** `F5` guarda y `F7` muestra los 20 últimos con miniatura.
+- **Ajustes dentro del menú de pausa:** pestañas de Vídeo, Audio y Controles, con efecto inmediato.
+- **Launcher:** comprueba tu copia, construye el juego y lo configura todo. Juego en inglés, español y francés; launcher en seis idiomas.
 
 | ![Hasta 240 FPS, con panel de rendimiento](docs/images/240fps.jpg) | ![Imagen más nítida, hasta 8K](docs/images/gameplay.jpg) |
 | :--: | :--: |
@@ -47,15 +50,19 @@ La versión de Wii de *Silent Hill: Shattered Memories* funcionando en Windows c
 
 <p align="center"><img src="docs/images/languages.jpg" alt="Inglés, español y francés"><br><sub>Inglés, español y francés</sub></p>
 
-## Jugar
+<p align="center"><img src="docs/images/ultrawide-32x9.jpg" alt="La cafetería en 32:9"><br><sub>Ultrapanorámico 32:9</sub></p>
+
+## Cómo empezar
 
 1. Descarga `SHSMRe_Wii.zip` de [Releases](../../releases/latest) y extráelo entero.
-2. Abre `SHSMRe_Wii.exe`. En **Configuración**, elige tu copia: ISO, WBFS, RVZ, WIA, CISO, GCZ o una carpeta ya extraída.
-3. Pulsa **Preparar y Compilar** y después **JUGAR**.
+2. Abre **`SHSMRe_Wii.exe`**. No hay que instalar nada más; la primera vez descarga el compilador (171 MB).
+3. En **Configuración**, elige tu propia copia (ISO, WBFS, RVZ, WIA, CISO, GCZ o carpeta extraída), o arrástrala a la ventana.
+4. Pulsa **Preparar y Compilar**. El launcher verifica el SHA-256 de los archivos del disco, los extrae y construye el juego.
+5. Pulsa **JUGAR**.
 
-Requiere Windows 10 u 11 de 64 bits, una gráfica con Vulkan y su controlador al día, y unos 7 GB libres. Se recomienda un procesador con AVX2. La primera vez descarga el compilador (171 MB). Los programas no llevan firma digital, así que Windows puede mostrar un aviso.
+Requiere Windows 10 u 11 de 64 bits, una gráfica con Vulkan y su controlador al día, y unos 7 GB libres. Se recomienda un procesador con AVX2. Los programas no llevan firma digital, así que Windows puede mostrar un aviso.
 
-Controles y todos los ajustes: [SETTINGS](docs/SETTINGS.md) (en inglés).
+Para compilar el motor, el traductor y el launcher desde el código, consulta [BUILDING](docs/BUILDING.md).
 
 ## Cómo funciona
 
