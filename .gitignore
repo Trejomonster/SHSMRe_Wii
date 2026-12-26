@@ -1,0 +1,36 @@
+# Nothing from the game: disc, extracted files, translated code, compiled module and user data
+/iso/
+/extracted/
+/generated/
+/build/
+/user/
+/database/
+*.iso
+*.wbfs
+*.rvz
+*.wia
+*.ciso
+*.gcz
+*.dol
+*.arc
+*.sav
+gR5WEA4*
+/profiles/originals/
+/profiles/textures/R5WEA4/tex1_256x256_m_0404fe5ada49e31e*
+/profiles/textures/R5WEA4/tex1_128x128_m_e76869278882aaf9*
+
+# Local performance notes: too large for GitHub, and they carry paths of the PC that made them
+/profiles/engine.pgd
+/profiles/module.profdata
+
+# Tools and results
+/extern/
+/dist/
+/SHSMRe_Wii.exe
+/launcher.ini
+/game.log
+/CLAUDE.md
+build-*/
+__pycache__/
+.DS_Store
+Thumbs.db

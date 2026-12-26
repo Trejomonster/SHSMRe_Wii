@@ -1,0 +1,27 @@
+1 ICON "launcher.ico"
+1 24 "launcher.manifest"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "SHSM-Wii (unofficial fan project)"
+      VALUE "FileDescription", "SHSMRe_Wii"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "InternalName", "SHSMRe_Wii"
+      VALUE "LegalCopyright", "Unofficial fan project. Contains no game files."
+      VALUE "OriginalFilename", "SHSMRe_Wii.exe"
+      VALUE "ProductName", "SHSMRe_Wii"
+      VALUE "ProductVersion", "1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

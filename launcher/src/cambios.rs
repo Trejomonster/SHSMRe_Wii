@@ -1,0 +1,351 @@
+//! Cambios al propio juego. Lo escribe tools-win/export-patches.py a partir de game_patches.py,
+//! game_settings.py y profiles/textures.
+
+/// Direccion, instruccion original, constante y constante nueva.
+pub const CONSTANTES: &[(u32, &str, i32, i32)] = &[
+    (0x8000ABAC, "cmpwi   r5, 8", 8, 1),
+    (0x8000ABB4, "cmpwi   r5, 4", 4, 0),
+    (0x8000976C, "cmpwi   r7, 8", 8, 1),
+];
+
+/// Direccion, instruccion original, C original y C nuevo.
+pub const CODIGO: &[(u32, &str, &str, &str)] = &[
+    (0x801CA250, "stwu     r1, -80(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-80);"#, r#"if (ppc_native_inflate_fast(ctx, 0x80429750u)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-80);"#),
+    (0x801C9624, "stwu     r1, -32(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-32);"#, r#"if (ppc_native_adler32(ctx)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-32);"#),
+    (0x801CC2D0, "stwu     r1, -160(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-160);"#, r#"if (ppc_native_inflate_table(ctx)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-160);"#),
+    (0x80005F34, "cmplwi  cr1, r5, 0x0000", r#"u32 val_a = (u32)(ctx->gpr[5]);"#, r#"if (ppc_native_memmove(ctx, ctx->gpr[3], ctx->gpr[4], ctx->gpr[5])) { ctx->pc = ctx->lr & ~3u; return; } u32 val_a = (u32)(ctx->gpr[5]);"#),
+    (0x802A380C, "lbz     r6, 0(r5)", r#"u32 ea = ctx->gpr[5] + (u32)(s32)(0);"#, r#"while (ctx->gpr[11] == 0 && ctx->ctr > 1 && ppc_flat_is_ram(ctx->gpr[5])) {
+            u64 libres;
+            memcpy(&libres, ppc_flat_pointer(ctx, ctx->gpr[5]), 8);
+            libres = ~libres;
+            u32 llenos = libres ? (u32)__builtin_ctzll(libres) / 8u : 8u;
+            if (llenos > ctx->ctr - 1) llenos = ctx->ctr - 1;
+            ctx->gpr[26] -= 8 * llenos; ctx->gpr[8] += 8 * llenos;
+            ctx->gpr[12] += llenos; ctx->gpr[5] += llenos;
+            ctx->ctr -= llenos; ctx->downcount -= 10 * llenos;
+            if (llenos < 8) break;
+        }
+        u32 ea = ctx->gpr[5] + (u32)(s32)(0);"#),
+    (0x8005DAF8, "lfs     f3, 12(r3)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (mem_read32(ctx, 0x80002300u)) {
+            const f64 falta = VISTA(4) - VISTA(12), lejos = fabs(falta);
+            const f64 paso = 3 * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80491B40u)) * (lejos < 1 ? 1 : lejos > 2 ? 2 : lejos);
+            value = lejos <= paso ? VISTA(4) : VISTA(12) + (falta < 0 ? -paso : paso);
+            PONER(12, value);
+            if (VISTA(4) == 0 && VISTA(8) == 0) value = 0;
+        }
+#undef VISTA
+#undef PONER"#),
+    (0x8005DB08, "lfs     f3, 8(r3)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (mem_read32(ctx, 0x80002300u)) { value = -VISTA(8);
+        }
+#undef VISTA
+#undef PONER"#),
+    (0x801192AC, "lfs     f7, 8(r3)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (mem_read32(ctx, 0x80002300u)) {
+            f64 altura = VISTA(16) + VISTA(8) * 2 * ctx->ps[30].fpr;
+            altura = altura < -1 ? -1 : altura > 1 ? 1 : altura;
+            PONER(16, altura);
+            mem_write32(ctx, 0x80002314u, 1);
+            value = -altura;
+        }
+#undef VISTA
+#undef PONER"#),
+    (0x801192E4, "lfs     f7, 44(r29)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (mem_read32(ctx, 0x80002300u)) { if (mem_read32(ctx, 0x80002314u)) value = 72;
+        }
+#undef VISTA
+#undef PONER"#),
+    (0x801192F4, "lfs     f7, 48(r29)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (mem_read32(ctx, 0x80002300u)) {
+            if (mem_read32(ctx, 0x80002314u)) value = 0;
+            mem_write32(ctx, 0x80002314u, 0);
+        }
+#undef VISTA
+#undef PONER"#),
+    (0x80115D20, "fmr    f2, f31", r#"ctx->ps[2].fpr = ctx->ps[31].fpr;"#, r#"ctx->ps[2].fpr = ctx->ps[31].fpr;
+    if (mem_read32(ctx, 0x80002330u)) {
+        const u32 gestor = ctx->gpr[30], especial = mem_read32(ctx, gestor + 672);
+        u32 camara = especial ? mem_read32(ctx, especial) : 0;
+        const int cambiando = !camara && mem_read8(ctx, gestor + 32);
+        if (!camara) camara = mem_read32(ctx, gestor + 192 + 4 * mem_read32(ctx, gestor + 8));
+        f64 escala = camara && mem_read32(ctx, camara + 0x2C) == 0x803F58C8u ? (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002330u)) : 1;
+        if (cambiando) {
+            const f64 antes = mem_read32(ctx, 0x80002334u) ? (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002334u)) : 1;
+            escala = antes + (escala - antes) * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, gestor + 28));
+        } else {
+            mem_write32(ctx, 0x80002334u, dolrecomp_f32_to_bits(escala));
+        }
+        ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr * escala);
+    }
+    if (mem_read32(ctx, 0x80002380u)) mem_write32(ctx, 0x80002388u, 1);"#),
+    (0x801F7B88, "stfs     f1, 8(r1)", r#"mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[1].fpr));"#, r#"if (mem_read32(ctx, 0x80002338u)) ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002338u)));
+        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[1].fpr));"#),
+    (0x8000AC0C, "fmuls   f1, f0, f1", r#"ppc_fmuls(ctx, 1, 0, 1);"#, r#"ppc_fmuls(ctx, 1, 0, 1);
+    ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u)));"#),
+    (0x80009820, "fmuls   f1, f0, f4", r#"ppc_fmuls(ctx, 1, 0, 4);"#, r#"ppc_fmuls(ctx, 1, 0, 4);
+    ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u)));"#),
+    (0x8009A628, "li      r3, 128", r#"ctx->gpr[3] = (u32)(s32)(128);"#, r#"ctx->gpr[3] = (u32)(s32)(128);
+    {
+        const f64 forma = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u));
+        const s32 ancho = (s16)ctx->gpr[28], alto = (s16)ctx->gpr[29];
+        if (forma > 0 && fabs(forma - 1) > 0.001 && ancho >= 600) {
+            mem_write32(ctx, 0x80002340u, (u32)(((s16)ctx->gpr[24]) << 16) | (u16)ctx->gpr[25]);
+            mem_write32(ctx, 0x80002344u, (u32)(ancho << 16) | (u16)alto);
+            const s32 w = forma < 1 ? (s32)(ancho * forma + 0.5) : ancho;
+            const s32 h = forma > 1 ? (s32)(alto / forma + 0.5) : alto;
+            ctx->gpr[24] += (u32)((ancho - w) / 2);
+            ctx->gpr[25] += (u32)((alto - h) / 2);
+            ctx->gpr[28] = (u32)w;
+            ctx->gpr[29] = (u32)h;
+        }
+    }"#),
+    (0x8009A710, "addi    r11, r1, 160", r#"ctx->gpr[11] = ctx->gpr[1] + (u32)(s32)(160);"#, r#"ctx->gpr[11] = ctx->gpr[1] + (u32)(s32)(160);
+    if (mem_read32(ctx, 0x80002344u)) {
+        const u32 etapa = mem_read32(ctx, mem_read32(ctx, ctx->gpr[2] - 18816u) + 384 + 12);
+        const u32 lugar = mem_read32(ctx, 0x80002340u), medida = mem_read32(ctx, 0x80002344u);
+        const s32 x0 = (s16)(lugar >> 16), y0 = (s16)lugar, x3 = x0 + (s16)(medida >> 16), y3 = y0 + (s16)medida;
+        const s32 x1 = (s16)ctx->gpr[24], y1 = (s16)ctx->gpr[25], x2 = x1 + (s16)ctx->gpr[28], y2 = y1 + (s16)ctx->gpr[29];
+        const s32 r[2][4] = {{x0, y0, x1 > x0 ? x1 : x3, x1 > x0 ? y3 : y1}, {x1 > x0 ? x2 : x0, x1 > x0 ? y0 : y2, x3, y3}};
+        mem_write8(ctx, 0xCC008000u, 0x61);
+        mem_write32(ctx, 0xCC008000u, etapa | 0xFFFFu);
+        mem_write8(ctx, 0xCC008000u, 0x87);
+        mem_write16(ctx, 0xCC008000u, 8);
+        for (int i = 0; i < 8; i++) {
+            const s32 *q = r[i / 4];
+            const int e = i & 3;
+            mem_write32(ctx, 0xCC008000u, dolrecomp_f32_to_bits(e == 1 || e == 2 ? q[2] : q[0]));
+            mem_write32(ctx, 0xCC008000u, dolrecomp_f32_to_bits(e >= 2 ? q[3] : q[1]));
+            mem_write32(ctx, 0xCC008000u, dolrecomp_f32_to_bits(ctx->ps[31].fpr));
+            mem_write32(ctx, 0xCC008000u, 0);
+        }
+        mem_write8(ctx, 0xCC008000u, 0x61);
+        mem_write32(ctx, 0xCC008000u, etapa);
+        mem_write32(ctx, 0x80002344u, 0);
+    }"#),
+    (0x8010CF04, "lfs     f0, 44(r30)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        {
+            const f64 forma = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u));
+            if (forma > 0 && forma < 1 && mem_read32(ctx, ctx->gpr[30] + 8) == 0x44050000u &&
+                mem_read32(ctx, ctx->gpr[30] + 12) == 0x446A8000u) {
+                mem_write32(ctx, ctx->gpr[30] + 52, dolrecomp_f32_to_bits(469 - 469 / forma));
+                mem_write32(ctx, ctx->gpr[30] + 60, dolrecomp_f32_to_bits(469 + 469 / forma));
+            }
+        }"#),
+    (0x8010CF54, "lfs     f0, 44(r30)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        {
+            const f64 forma = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u));
+            if (forma > 0 && forma < 1 && mem_read32(ctx, ctx->gpr[30] + 8) == 0x44050000u &&
+                mem_read32(ctx, ctx->gpr[30] + 12) == 0x446A8000u) {
+                mem_write32(ctx, ctx->gpr[30] + 52, dolrecomp_f32_to_bits(469 - 469 / forma));
+                mem_write32(ctx, ctx->gpr[30] + 60, dolrecomp_f32_to_bits(469 + 469 / forma));
+            }
+        }"#),
+    (0x801E7998, "lwz     r0, 0(r3)", r#"ctx->gpr[0] = mem_read32(ctx, ea);"#, r#"ctx->gpr[0] = mem_read32(ctx, ea);
+        if (mem_read32(ctx, 0x8000233Cu)) {
+            const u32 queda = 256 - mem_read32(ctx, 0x8000233Cu);
+            ctx->gpr[0] = (ctx->gpr[0] & 0xFFFFFF00u) | (((ctx->gpr[0] & 0xFFu) * queda + 128) >> 8);
+        }"#),
+    (0x801AD0E4, "stwu     r1, -16(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-16);"#, r#"if (ctx->gpr[3] - 0x93F00000u < 0x100000u) {
+            ctx->gpr[3] = mem_read32(ctx, 0x93F00010u);
+            mem_write32(ctx, 0x93F00010u, 0);
+        } else if (ctx->gpr[3] - 0x93E00000u < 0x100000u) {
+            ctx->gpr[3] = mem_read32(ctx, 0x93E00010u);
+            mem_write32(ctx, 0x93E00010u, 0);
+        }
+        u32 ea = ctx->gpr[1] + (u32)(s32)(-16);"#),
+    (0x800E9A94, "addi    r3, r15, 7588", r#"ctx->gpr[3] = ctx->gpr[15] + (u32)(s32)(7588);"#, r#"if (mem_read32(ctx, 0x93E00020u)) {
+            const u32 abierta = mem_read32(ctx, ctx->gpr[15] + 7588), pagina = mem_read32(ctx, 0x93E00024u);
+            if (abierta && mem_read32(ctx, abierta + 20) == pagina) {
+                mem_write32(ctx, pagina + 88, mem_read32(ctx, 0x93E00028u));
+                mem_write32(ctx, abierta + 8, mem_read32(ctx, 0x93E0002Cu));
+                mem_write32(ctx, abierta + 12, mem_read32(ctx, 0x93E00030u));
+                mem_write32(ctx, abierta + 16, mem_read32(ctx, 0x93E00030u));
+                mem_write32(ctx, abierta + 24, mem_read32(ctx, 0x93E00034u));
+            }
+            mem_write32(ctx, 0x93E00020u, 0);
+        }
+        ctx->gpr[3] = ctx->gpr[15] + (u32)(s32)(7588);"#),
+    (0x80115CF4, "or   r4, r28, r28", r#"ctx->gpr[4] = ctx->gpr[28] | ctx->gpr[28];"#, r#"ctx->gpr[4] = mem_read32(ctx, 0x80002380u) ? 0x80002390u : ctx->gpr[28];"#),
+    (0x801F7BE0, "fcmpo   cr0, f1, f0", r#"ppc_fcmp(ctx, 0, ctx->ps[1].fpr, ctx->ps[0].fpr, true);"#, r#"if (mem_read32(ctx, 0x80002388u)) {
+        const f64 alto = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002384u));
+        mem_write32(ctx, 0x80002388u, 0);
+        mem_write32(ctx, 0x800023D4u, ctx->gpr[4]);
+        if (alto > 0) {
+        ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / ctx->ps[2].fpr * alto);
+        ctx->ps[2].fpr = alto;
+        mem_write32(ctx, ctx->gpr[1] + 8, dolrecomp_f32_to_bits(ctx->ps[1].fpr));
+        mem_write32(ctx, ctx->gpr[1] + 12, dolrecomp_f32_to_bits(alto));
+        }
+    }
+    ppc_fcmp(ctx, 0, ctx->ps[1].fpr, ctx->ps[0].fpr, true);"#),
+    (0x800EB250, "lbz     r0, -28011(r13)", r#"ctx->gpr[0] = mem_read8(ctx, ea);"#, r#"ctx->gpr[0] = mem_read32(ctx, 0x8000238Cu) ? 0 : mem_read8(ctx, ea);"#),
+    (0x801E74D0, "lbz     r0, -24286(r13)", r#"ctx->gpr[0] = mem_read8(ctx, ea);"#, r#"ctx->gpr[0] = mem_read32(ctx, 0x8000238Cu) && !mem_read32(ctx, 0x800023D0u) ? 0 : mem_read8(ctx, ea);"#),
+    (0x800EA4D4, "lwz     r0, 0(r14)", r#"ctx->gpr[0] = mem_read32(ctx, ea);"#, r#"ctx->gpr[0] = mem_read32(ctx, 0x8000238Cu) ? 0 : mem_read32(ctx, ea);"#),
+    (0x8011BDF4, "lfs     f2, 216(r31)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea)); const f64 general = dolrecomp_f32_from_bits(mem_read32(ctx, 0x8045A684u)); if (general > value) value = general;"#),
+    (0x8011BE38, "stfs     f0, 192(r31)", r#"mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[0].fpr));"#, r#"
+#define CAMARA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[31] + (o))))
+        const f64 der = CAMARA(160), izq = CAMARA(164), todo = der + izq;
+        if (der > 0 && izq > 0 && todo <= 90) {
+            const f64 pi = 3.14159265358979323846;
+            const f64 centro = (1 - cos(pi * der / todo)) / 2 * todo - der;
+            const f64 lado = CAMARA(404), minimo = CAMARA(228), maximo = CAMARA(232);
+            f64 parte = (fabs(lado) - minimo) / (maximo - minimo);
+            parte = parte <= 0 ? 0 : parte >= 1 ? 1 : pow(parte, CAMARA(224));
+            const f64 meta = lado > 0 ? centro + parte * (izq - centro) : centro - parte * (der + centro);
+            f64 ahora = (1 - cos(pi * (CAMARA(192) + der) / todo)) / 2 * todo - der;
+            f64 ritmo = fabs(meta - ahora) / 8;
+            if (ritmo > 1) ritmo = 1;
+            const f64 paso = ritmo * ritmo * CAMARA(184) * ctx->ps[31].fpr;
+            ahora = meta > ahora + paso ? ahora + paso : meta < ahora - paso ? ahora - paso : meta;
+            f64 fraccion = (ahora + der) / todo;
+            fraccion = fraccion < 0 ? 0 : fraccion > 1 ? 1 : fraccion;
+            ctx->ps[0].fpr = (f32)(acos(1 - 2 * fraccion) / pi * todo - der);
+        }
+#undef CAMARA
+        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[0].fpr));"#),
+];
+
+/// Bucles en los que el juego solo espera.
+pub const ESPERAS: &str = "8021A8E0,802AFA30,802B090C,802DC6D8,802DD84C,802DD8DC,802EB2DC,802EB3EC";
+
+/// Archivo, seccion y claves.
+type Ini = &'static [(&'static str, &'static str, &'static [(&'static str, &'static str)])];
+pub const SIEMPRE: Ini = &[
+    ("Dolphin.ini", "Core", &[("StaticRecompIdlePC", "8021A8E0,802AFA30,802B090C,802DC6D8,802DD84C,802DD8DC,802EB2DC,802EB3EC"), ("WiimoteEnableSpeaker", "True"), ("CPUThread", "True"), ("GPUDeterminismMode", "fake-completion"), ("FastDiscSpeed", "True")]),
+    ("GFX.ini", "Settings", &[("HiresTextures", "True"), ("CacheHiresTextures", "True")]),
+];
+pub const SI_FALTAN: Ini = &[
+    ("GFX.ini", "Settings", &[("ShaderCompilationMode", "2"), ("WaitForShadersBeforeStarting", "True")]),
+    ("GFX.ini", "Enhancements", &[("MaxAnisotropy", "4")]),
+];
+
+/// Iconos por mando que usa esta version.
+pub const ICONOS: &[&str] = &[
+    "tex1_128x128_06d31e7eb210e36b_$_8@nintendo.png",
+    "tex1_128x128_06d31e7eb210e36b_$_8@ps.png",
+    "tex1_128x128_06d31e7eb210e36b_$_8@teclado.png",
+    "tex1_128x128_06d31e7eb210e36b_$_8@xbox.png",
+    "tex1_128x128_61977241dfbeaec8_$_8@nintendo.png",
+    "tex1_128x128_61977241dfbeaec8_$_8@ps.png",
+    "tex1_128x128_61977241dfbeaec8_$_8@teclado.png",
+    "tex1_128x128_61977241dfbeaec8_$_8@xbox.png",
+    "tex1_128x128_65504def821c8672_$_8@nintendo.png",
+    "tex1_128x128_65504def821c8672_$_8@ps.png",
+    "tex1_128x128_65504def821c8672_$_8@teclado.png",
+    "tex1_128x128_65504def821c8672_$_8@xbox.png",
+    "tex1_128x128_905c3cc6e05ce71c_$_8@nintendo.png",
+    "tex1_128x128_905c3cc6e05ce71c_$_8@ps.png",
+    "tex1_128x128_905c3cc6e05ce71c_$_8@teclado.png",
+    "tex1_128x128_905c3cc6e05ce71c_$_8@xbox.png",
+    "tex1_128x128_9ca1dd5a9b3e58d1_$_8@nintendo.png",
+    "tex1_128x128_9ca1dd5a9b3e58d1_$_8@ps.png",
+    "tex1_128x128_9ca1dd5a9b3e58d1_$_8@teclado.png",
+    "tex1_128x128_9ca1dd5a9b3e58d1_$_8@xbox.png",
+    "tex1_128x128_a717821073304b73_$_8@nintendo.png",
+    "tex1_128x128_a717821073304b73_$_8@ps.png",
+    "tex1_128x128_a717821073304b73_$_8@teclado.png",
+    "tex1_128x128_a717821073304b73_$_8@xbox.png",
+    "tex1_128x128_b9f332dfd981764c_$_8@nintendo.png",
+    "tex1_128x128_b9f332dfd981764c_$_8@ps.png",
+    "tex1_128x128_b9f332dfd981764c_$_8@teclado.png",
+    "tex1_128x128_b9f332dfd981764c_$_8@xbox.png",
+    "tex1_128x128_fec26efaa040bd20_$_8@nintendo.png",
+    "tex1_128x128_fec26efaa040bd20_$_8@ps.png",
+    "tex1_128x128_fec26efaa040bd20_$_8@teclado.png",
+    "tex1_128x128_fec26efaa040bd20_$_8@xbox.png",
+    "tex1_128x64_4875d95d3f686ae9_$_8@agarre.png",
+    "tex1_128x64_da7f5d46d3f549f3_$_8@agarre.png",
+    "tex1_128x64_e08329d98eecb192_$_8@agarre.png",
+    "tex1_256x64_07e1b7f4228d7eee_$_9@nintendo.png",
+    "tex1_256x64_07e1b7f4228d7eee_$_9@ps.png",
+    "tex1_256x64_07e1b7f4228d7eee_$_9@xbox.png",
+    "tex1_32x32_0e722a53c9ce6281_$_9@puntero.png",
+    "tex1_32x32_0e722a53c9ce6281_$_9@sin-puntero.png",
+    "tex1_32x32_234b52ea55cac66a_$_8@agarre.png",
+    "tex1_32x64_c9de5615f1b140da_$_8@nintendo.png",
+    "tex1_32x64_c9de5615f1b140da_$_8@ps.png",
+    "tex1_32x64_c9de5615f1b140da_$_8@xbox.png",
+    "tex1_64x128_9d8113a6de5b4247_$_8@nintendo.png",
+    "tex1_64x128_9d8113a6de5b4247_$_8@ps.png",
+    "tex1_64x128_9d8113a6de5b4247_$_8@teclado.png",
+    "tex1_64x128_9d8113a6de5b4247_$_8@xbox.png",
+    "tex1_64x256_590c8989a73ad25f_$_9.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@nintendo-es.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@nintendo-fr.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@nintendo.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@ps-es.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@ps-fr.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@ps.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@xbox-es.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@xbox-fr.png",
+    "tex1_64x256_5913e6d094694c4e_$_9@xbox.png",
+    "tex1_64x256_cac3e45bbda3b258_$_9.png",
+    "tex1_64x32_9754e6958f65b922_$_8@agarre.png",
+    "tex1_64x64_1cd17c86ce4c743e_$_8@nintendo.png",
+    "tex1_64x64_1cd17c86ce4c743e_$_8@ps.png",
+    "tex1_64x64_1cd17c86ce4c743e_$_8@xbox.png",
+    "tex1_64x64_2a7685d388a3dbcc_$_8@nintendo.png",
+    "tex1_64x64_2a7685d388a3dbcc_$_8@ps.png",
+    "tex1_64x64_2a7685d388a3dbcc_$_8@xbox.png",
+    "tex1_64x64_334d9a66e9fb238a_$_8@nintendo.png",
+    "tex1_64x64_334d9a66e9fb238a_$_8@ps.png",
+    "tex1_64x64_334d9a66e9fb238a_$_8@xbox.png",
+    "tex1_64x64_45c7738551f5d9bb_$_8@nintendo.png",
+    "tex1_64x64_45c7738551f5d9bb_$_8@ps.png",
+    "tex1_64x64_45c7738551f5d9bb_$_8@xbox.png",
+    "tex1_64x64_7e32c2a9eb8a95dc_$_8@nintendo.png",
+    "tex1_64x64_7e32c2a9eb8a95dc_$_8@ps.png",
+    "tex1_64x64_7e32c2a9eb8a95dc_$_8@xbox.png",
+    "tex1_64x64_8045ae7e5d611993_$_8@agarre.png",
+    "tex1_64x64_80b01c35ef11f9bc_$_8@agarre.png",
+    "tex1_64x64_86af9944c47ee6f7_$_8@nintendo.png",
+    "tex1_64x64_86af9944c47ee6f7_$_8@ps.png",
+    "tex1_64x64_86af9944c47ee6f7_$_8@xbox.png",
+    "tex1_64x64_8e0304b787282ad7_$_8@nintendo.png",
+    "tex1_64x64_8e0304b787282ad7_$_8@ps.png",
+    "tex1_64x64_8e0304b787282ad7_$_8@xbox.png",
+    "tex1_64x64_b6d4038da878c9e0_$_8@agarre.png",
+    "tex1_64x64_dfe85cdd9ad8c2d8_$_8@nintendo.png",
+    "tex1_64x64_dfe85cdd9ad8c2d8_$_8@ps.png",
+    "tex1_64x64_dfe85cdd9ad8c2d8_$_8@xbox.png",
+    "tex1_64x64_e4887f05ab02bce9_$_8@nintendo.png",
+    "tex1_64x64_e4887f05ab02bce9_$_8@ps.png",
+    "tex1_64x64_e4887f05ab02bce9_$_8@xbox.png",
+    "tex1_64x64_f9c5b9712d57304e_$_8@nintendo.png",
+    "tex1_64x64_f9c5b9712d57304e_$_8@ps.png",
+    "tex1_64x64_f9c5b9712d57304e_$_8@xbox.png",
+];
+
+/// Rotulos de Pausa > Controles en ingles, espanol y frances, que lleva tambien la pagina del teclado.
+pub const ROTULOS: &[[&str; 3]] = &[
+    ["Move", "Moverse", "Se déplacer"],
+    ["Run", "Correr", "Courir"],
+    ["Walk Slowly", "Caminar lento", "Marcher lentement"],
+    ["Flare", "Bengala", "Fusée"],
+    ["Dial", "Marcar", "Composer"],
+    ["Camera", "Cámara", "Appareil photo"],
+    ["Shake", "Sacudirse", "Se débattre"],
+    ["Look / Throw Off", "Mirar / Zafarse", "Regarder / Se dégager"],
+    ["Action", "Accionar", "Action"],
+    ["Glance Back", "Mirar atrás", "Regarder en arrière"],
+    ["Cell Phone", "Teléfono móvil", "Téléphone portable"],
+    ["Flashlight", "Linterna", "Torche"],
+    ["Pause", "Pausa", "Pause"],
+    ["Skip Cutscene", "Omitir escena", "Passer la cinématique"],
+];

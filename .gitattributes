@@ -1,0 +1,6 @@
+* text=auto
+*.patch -text
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.profdata binary
+*.res binary

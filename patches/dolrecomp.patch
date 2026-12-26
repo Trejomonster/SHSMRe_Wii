@@ -1,0 +1,3217 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d65d556..36be3af 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -191,6 +191,8 @@ target_link_libraries(dr_analysis PUBLIC dr_frontend)
+ 
+ add_library(dr_backend STATIC
+     src/backend/c_cfg.c
++    src/backend/c_partition.c
++    src/backend/c_locals.c
+     src/backend/emitter.c
+     src/backend/dispatch.c
+     src/backend/codegen.c
+@@ -242,6 +244,9 @@ if(DOLRECOMP_ENABLE_LLVM)
+ endif()
+ 
+ add_executable(dolrecomp src/app/main.c)
++if(WIN32)
++    target_sources(dolrecomp PRIVATE src/app/dolrecomp.rc)
++endif()
+ target_link_libraries(dolrecomp PRIVATE dr_app)
+ if(DOLRECOMP_ENABLE_LLVM)
+     set_property(TARGET dolrecomp PROPERTY LINKER_LANGUAGE CXX)
+diff --git a/src/app/dolrecomp.rc b/src/app/dolrecomp.rc
+new file mode 100644
+index 0000000..4475ded
+--- /dev/null
++++ b/src/app/dolrecomp.rc
+@@ -0,0 +1,25 @@
++1 VERSIONINFO
++FILEVERSION 1,0,0,0
++PRODUCTVERSION 1,0,0,0
++FILEOS 0x40004
++FILETYPE 1
++BEGIN
++  BLOCK "StringFileInfo"
++  BEGIN
++    BLOCK "040904B0"
++    BEGIN
++      VALUE "CompanyName", "SHSM-Wii (unofficial fan project)"
++      VALUE "FileDescription", "DolRecomp - PowerPC to C translator"
++      VALUE "FileVersion", "1.0.0"
++      VALUE "InternalName", "dolrecomp"
++      VALUE "LegalCopyright", "Free software under the GNU GPL v3. Based on DolRecomp."
++      VALUE "OriginalFilename", "dolrecomp.exe"
++      VALUE "ProductName", "Shattered Memories PC Recomp"
++      VALUE "ProductVersion", "1.0.0"
++    END
++  END
++  BLOCK "VarFileInfo"
++  BEGIN
++    VALUE "Translation", 0x409, 1200
++  END
++END
+diff --git a/src/app/main.c b/src/app/main.c
+index e37c893..a2e8a2e 100644
+--- a/src/app/main.c
++++ b/src/app/main.c
+@@ -9,6 +9,7 @@
+ #include "frontend/container/rel.h"
+ #include "frontend/container/rpx.h"
+ #include "frontend/container/disc_extract.h"
++#include "backend/c_locals.h"
+ #include "backend/emitter.h"
+ #include "analysis/symbol_map.h"
+ #include <stdio.h>
+@@ -18,6 +19,12 @@
+ int main(int argc, char** argv) {
+     if (argc > 1 && strcmp(argv[1], "extract") == 0)
+         return disc_extract_main(argc - 1, argv + 1);
++    if (argc >= 3 && strcmp(argv[1], "--locals") == 0) {
++        u32 jobs = 1;
++        if (argc > 3 && !(strncmp(argv[3], "-j", 2) == 0 && parse_job_count(argv[3] + 2, &jobs)))
++            return 1;
++        return c_locals_run(argv[2], jobs);
++    }
+ 
+     CliOptions opts;
+     if (!parse_cli(argc, argv, &opts))
+diff --git a/src/app/pipeline.c b/src/app/pipeline.c
+index 512d020..e555da3 100644
+--- a/src/app/pipeline.c
++++ b/src/app/pipeline.c
+@@ -7,6 +7,7 @@
+ #include "frontend/container/dol.h"
+ #include "frontend/container/rel.h"
+ #include "frontend/container/rpx.h"
++#include "backend/c_partition.h"
+ #include "backend/emitter.h"
+ #include "backend/dispatch.h"
+ #include "backend/codegen.h"
+@@ -1320,9 +1321,9 @@ int emit_code_sections_split(const LoadedCodeSection* sections,
+             }
+         }
+ 
+-        u32 section_job_count =
+-            (num_insts + chunk_instructions - 1u) / chunk_instructions;
+-        ChunkJob* chunk_jobs = (ChunkJob*)calloc(section_job_count, sizeof(ChunkJob));
++        ChunkJob* chunk_jobs = (ChunkJob*)calloc(
++            (num_insts + chunk_instructions - 1u) / chunk_instructions, sizeof(ChunkJob));
++        u32 section_job_count = 0;
+         if (!chunk_jobs) {
+             fprintf(stderr, "error: out of memory\n");
+             smc_analysis_free(&smc);
+@@ -1333,14 +1334,18 @@ int emit_code_sections_split(const LoadedCodeSection* sections,
+             return 0;
+         }
+ 
+-        for (u32 start = 0; start < num_insts; start += chunk_instructions) {
++        for (u32 start = 0; start < num_insts;) {
+             u32 chunk_count = num_insts - start;
+             u32 func_addr = base_addr + start * 4u;
+             char chunk_name[128];
+-            u32 job_index = start / chunk_instructions;
+ 
+-            if (chunk_count > chunk_instructions)
++            if (chunk_count > chunk_instructions) {
+                 chunk_count = chunk_instructions;
++                // Whole functions only.
++                while (c_partition_active() && start + chunk_count < num_insts &&
++                       !c_partition_is_start(func_addr + chunk_count * 4u))
++                    chunk_count++;
++            }
+ 
+             if (snprintf(chunk_name, sizeof(chunk_name),
+                          "chunk_%04u_%s%u_%08X.c", file_count,
+@@ -1356,7 +1361,7 @@ int emit_code_sections_split(const LoadedCodeSection* sections,
+                 return 0;
+             }
+ 
+-            ChunkJob* job = &chunk_jobs[job_index];
++            ChunkJob* job = &chunk_jobs[section_job_count++];
+             job->insts = insts + start;
+             job->count = chunk_count;
+             job->func_addr = func_addr;
+@@ -1384,18 +1389,28 @@ int emit_code_sections_split(const LoadedCodeSection* sections,
+                 return 0;
+             }
+ 
+-            emit_chunk_prototype(header, func_addr);
+-            if (!function_list_add(&funcs, func_addr, func_addr + chunk_count * 4u)) {
+-                smc_analysis_free(&smc);
+-                function_list_free(&funcs);
+-                free(chunk_jobs);
+-                free(insts);
+-                fclose(header);
+-                fclose(manifest);
+-                return 0;
++            for (u32 first = 0; first < chunk_count;) {
++                u32 count = c_partition_active() ? 1u : chunk_count;
++                while (first + count < chunk_count &&
++                       !c_partition_is_start(func_addr + (first + count) * 4u))
++                    count++;
++                const u32 function_address = func_addr + first * 4u;
++                emit_chunk_prototype(header, function_address);
++                if (!function_list_add(&funcs, function_address,
++                                       function_address + count * 4u)) {
++                    smc_analysis_free(&smc);
++                    function_list_free(&funcs);
++                    free(chunk_jobs);
++                    free(insts);
++                    fclose(header);
++                    fclose(manifest);
++                    return 0;
++                }
++                first += count;
+             }
+             fprintf(manifest, "// %s/%s\n", chunks_label, chunk_name);
+             file_count++;
++            start += chunk_count;
+         }
+ 
+         u32 active_jobs = effective_chunk_jobs(section_job_count, jobs);
+@@ -1447,6 +1462,23 @@ int emit_code_sections_split(const LoadedCodeSection* sections,
+ 
+     emit_dispatch_helpers(header, &funcs, entry_point);
+     emit_footer(header);
++    if (c_partition_active()) {
++        char indirect_path[1200];
++        FILE* indirect = NULL;
++        if (join_path(indirect_path, sizeof(indirect_path), chunks_dir, "indirect.c"))
++            indirect = fopen(indirect_path, "w");
++        if (!indirect) {
++            fprintf(stderr, "error: can't write the indirect call helper\n");
++            smc_analysis_free(&smc);
++            function_list_free(&funcs);
++            fclose(header);
++            fclose(manifest);
++            return 0;
++        }
++        emit_indirect_unit(indirect, include_name);
++        fclose(indirect);
++        fprintf(manifest, "// %s/indirect.c\n", chunks_label);
++    }
+     smc_analysis_free(&smc);
+     function_list_free(&funcs);
+     fprintf(manifest, "\n// %u C files\n", file_count);
+@@ -1488,9 +1520,26 @@ int emit_dol_split(const DOLFile* dol, const char* output_path,
+         section->embedded_data_mode = EMBEDDED_DATA_DOL;
+     }
+ 
+-    return emit_code_sections_split(sections, section_count, output_path, cpu,
+-                                    dol->header.entry_point, jobs,
+-                                    local_chunks_dir, symbols, options);
++    if (c_partition_requested()) {
++        CPartitionData data[DOL_NUM_DATA];
++        u32 data_count = 0;
++        for (u32 i = 0; i < DOL_NUM_DATA; i++) {
++            const u8* bytes = dol_get_data_section(dol, (int)i);
++            if (!bytes || dol->header.data_sizes[i] == 0)
++                continue;
++            data[data_count].data = bytes;
++            data[data_count].address = dol->header.data_addresses[i];
++            data[data_count++].size = dol->header.data_sizes[i];
++        }
++        if (!c_partition_build(sections, section_count, data, data_count,
++                               dol->header.entry_point))
++            return 0;
++    }
++    int ok = emit_code_sections_split(sections, section_count, output_path, cpu,
++                                      dol->header.entry_point, jobs,
++                                      local_chunks_dir, symbols, options);
++    c_partition_destroy();
++    return ok;
+ }
+ 
+ int emit_rpx_split(const RPXFile* rpx, const char* output_path,
+diff --git a/src/backend/c_cfg.c b/src/backend/c_cfg.c
+index 3bd8850..dced3db 100644
+--- a/src/backend/c_cfg.c
++++ b/src/backend/c_cfg.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ #include "backend/c_cfg.h"
++#include "backend/c_partition.h"
+ 
+ #include <stdlib.h>
+ #include <string.h>
+@@ -10,6 +11,8 @@ static bool instruction_uses_fallback(const PPCInst* inst) {
+     case PPC_OP_DCBST:
+     case PPC_OP_DCBF:
+     case PPC_OP_DCBI:
++        // The function partition runs these through a hook without leaving.
++        return !c_partition_active();
+     case PPC_OP_ICBI:
+     case PPC_OP_UNKNOWN:
+         return true;
+@@ -62,6 +65,11 @@ static bool instruction_uses_fallback(const PPCInst* inst) {
+     }
+ }
+ 
++bool c_instruction_leaves(const PPCInst* inst) {
++    return inst->op == PPC_OP_SC || inst->op == PPC_OP_RFI ||
++           instruction_uses_fallback(inst);
++}
++
+ static bool instruction_ends_block(const PPCInst* inst) {
+     switch (inst->op) {
+     case PPC_OP_B:
+@@ -101,6 +109,9 @@ static u32 instruction_cycles(const PPCInst* inst) {
+     case PPC_OP_DIVWUO:
+         return 40;
+     case PPC_OP_DCBZ:
++    case PPC_OP_DCBST:
++    case PPC_OP_DCBF:
++    case PPC_OP_DCBI:
+         return 5;
+     case PPC_OP_DCBTST:
+     case PPC_OP_DCBT:
+@@ -244,6 +255,15 @@ static bool instruction_is_outlinable(const PPCInst* inst) {
+     }
+ }
+ 
++bool c_instruction_is_simple(const PPCInst* inst) {
++    return instruction_is_outlinable(inst) || inst->op == PPC_OP_LMW ||
++           inst->op == PPC_OP_STMW || inst->op == PPC_OP_DCBZ ||
++           inst->op == PPC_OP_DCBT || inst->op == PPC_OP_DCBTST ||
++           inst->op == PPC_OP_BCLR || inst->op == PPC_OP_BCCTR ||
++           ((inst->op == PPC_OP_MFSPR || inst->op == PPC_OP_MTSPR) &&
++            (inst->spr == 1 || inst->spr == 8 || inst->spr == 9));
++}
++
+ bool c_function_cfg_contains(const CFunctionCFG* cfg, u32 function_address,
+                              u32 address) {
+     u32 end = function_address + cfg->count * 4u;
+@@ -276,8 +296,11 @@ bool c_function_cfg_build(CFunctionCFG* cfg, const PPCInst* insts, u32 count,
+     if (count)
+         cfg->leaders[0] = 1;
+ 
++    const bool partition = c_partition_active();
+     for (u32 i = 0; i < count; ++i) {
+         const PPCInst* inst = &insts[i];
++        if (partition && c_partition_is_entry(inst->address))
++            cfg->leaders[i] = 1;
+         if (inst->embedded_data)
+             continue;
+         if (instruction_ends_block(inst) && i + 1u < count)
+@@ -321,7 +344,9 @@ bool c_function_cfg_build(CFunctionCFG* cfg, const PPCInst* insts, u32 count,
+             straight_line &= !instruction_ends_block(&insts[i]);
+         for (u32 i = first; i <= last; ++i)
+             outlinable &= instruction_is_outlinable(&insts[i]);
+-        if (straight_line && outlinable && first < last)
++        // With the registers in locals (c_locals.c) a loop is better off inside
++        // its function.
++        if (straight_line && outlinable && first < last && !partition)
+             cfg->loop_ends[first] = last;
+     }
+     return true;
+diff --git a/src/backend/c_cfg.h b/src/backend/c_cfg.h
+index 4f732f2..5fc620a 100644
+--- a/src/backend/c_cfg.h
++++ b/src/backend/c_cfg.h
+@@ -17,6 +17,11 @@ typedef struct {
+ 
+ bool c_function_cfg_build(CFunctionCFG* cfg, const PPCInst* insts, u32 count,
+                           u32 function_address);
++// True if the instruction only touches registers and guest memory, so nothing
++// but the memory helpers can need the guest pc.
++bool c_instruction_is_simple(const PPCInst* inst);
++// True if the instruction hands control to the runtime and resumes after it.
++bool c_instruction_leaves(const PPCInst* inst);
+ void c_function_cfg_destroy(CFunctionCFG* cfg);
+ 
+ bool c_function_cfg_contains(const CFunctionCFG* cfg, u32 function_address,
+diff --git a/src/backend/c_locals.c b/src/backend/c_locals.c
+new file mode 100644
+index 0000000..4b0be92
+--- /dev/null
++++ b/src/backend/c_locals.c
+@@ -0,0 +1,1686 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "backend/c_locals.h"
++#include "backend/codegen.h"
++
++#include <stdarg.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#ifdef _WIN32
++#include <io.h>
++#else
++#include <dirent.h>
++#endif
++
++// ---------------------------------------------------------------- registers
++
++// Each half of a paired register counts apart: scalar code only uses the first.
++typedef struct {
++    u64 a;  // 0-31 r0-r31, 32-63 first half of f0-f31
++    u64 b;  // 0-31 second half of f0-f31, then CR0-CR7, XER, LR, CTR
++} Set;
++
++enum { BIT_CR = 32, BIT_XER = 40, BIT_LR = 41, BIT_CTR = 42 };
++
++static Set set_or(Set x, Set y) { return (Set){x.a | y.a, x.b | y.b}; }
++static Set set_and(Set x, Set y) { return (Set){x.a & y.a, x.b & y.b}; }
++static Set set_not(Set x, Set y) { return (Set){x.a & ~y.a, x.b & ~y.b}; }
++static bool set_equal(Set x, Set y) { return x.a == y.a && x.b == y.b; }
++static Set set_gpr(u32 n) { return (Set){1ull << n, 0}; }
++static Set set_fpr(u32 n, u32 lane) {
++    return lane ? (Set){0, 1ull << n} : (Set){1ull << (32u + n), 0};
++}
++static Set set_pair(u32 n) { return set_or(set_fpr(n, 0), set_fpr(n, 1)); }
++static Set set_other(u32 bit) { return (Set){0, 1ull << bit}; }
++static const Set k_all = {~0ull, (1ull << 43) - 1u};
++static const Set k_none = {0, 0};
++static const Set k_all_cr = {0, 0xFFull << BIT_CR};
++
++// ------------------------------------------------------------------- output
++
++typedef struct {
++    char* data;
++    size_t size, capacity;
++    bool failed;
++} Out;
++
++static void put_n(Out* o, const char* s, size_t n) {
++    if (!o || o->failed)
++        return;
++    if (o->size + n + 1u > o->capacity) {
++        size_t capacity = (o->capacity ? o->capacity * 2u : 65536u) + n;
++        char* data = (char*)realloc(o->data, capacity);
++        if (!data) {
++            o->failed = true;
++            return;
++        }
++        o->data = data;
++        o->capacity = capacity;
++    }
++    memcpy(o->data + o->size, s, n);
++    o->size += n;
++    o->data[o->size] = '\0';
++}
++static void put(Out* o, const char* s) { put_n(o, s, strlen(s)); }
++static void putf(Out* o, const char* format, ...) {
++    char buffer[512];
++    if (!o)
++        return;
++    va_list args;
++    va_start(args, format);
++    int n = vsnprintf(buffer, sizeof(buffer), format, args);
++    va_end(args);
++    if (n < 0 || (size_t)n >= sizeof(buffer))
++        o->failed = true;
++    else
++        put_n(o, buffer, (size_t)n);
++}
++
++static void put_store(Out* o, Set s) {
++    if (!o)
++        return;
++    put(o, "S_DC ");
++    for (u32 n = 0; n < 32; ++n)
++        if (s.a & (1ull << n))
++            putf(o, "S_R(%u) ", n);
++    for (u32 n = 0; n < 32; ++n) {
++        const bool first = s.a & (1ull << (32u + n)), second = s.b & (1ull << n);
++        if (first && second)
++            putf(o, "S_F(%u) ", n);
++        else if (first)
++            putf(o, "S_F0(%u) ", n);
++        else if (second)
++            putf(o, "S_F1(%u) ", n);
++    }
++    const u32 cr = (u32)(s.b >> BIT_CR) & 0xFFu;
++    if (cr) {
++        u32 mask = 0;
++        for (u32 k = 0; k < 8; ++k)
++            if (cr & (1u << k))
++                mask |= 0xFu << (28u - 4u * k);
++        if (cr == 0xFFu)
++            put(o, "ctx->cr = 0u");
++        else
++            putf(o, "ctx->cr = (ctx->cr & 0x%08Xu)", ~mask);
++        for (u32 k = 0; k < 8; ++k)
++            if (cr & (1u << k))
++                putf(o, " | (C%u << %u)", k, 28u - 4u * k);
++        put(o, "; ");
++    }
++    if (s.b & (1ull << BIT_XER))
++        put(o, "ctx->xer = XER; ");
++    if (s.b & (1ull << BIT_LR))
++        put(o, "ctx->lr = LR; ");
++    if (s.b & (1ull << BIT_CTR))
++        put(o, "ctx->ctr = CTR; ");
++}
++
++static void put_load(Out* o, Set s) {
++    if (!o)
++        return;
++    put(o, "L_DC ");
++    for (u32 n = 0; n < 32; ++n)
++        if (s.a & (1ull << n))
++            putf(o, "L_R(%u) ", n);
++    for (u32 n = 0; n < 32; ++n) {
++        const bool first = s.a & (1ull << (32u + n)), second = s.b & (1ull << n);
++        if (first && second)
++            putf(o, "L_F(%u) ", n);
++        else if (first)
++            putf(o, "L_F0(%u) ", n);
++        else if (second)
++            putf(o, "L_F1(%u) ", n);
++    }
++    for (u32 k = 0; k < 8; ++k)
++        if (s.b & (1ull << (BIT_CR + k)))
++            putf(o, "C%u = (ctx->cr >> %u) & 15u; ", k, 28u - 4u * k);
++    if (s.b & (1ull << BIT_XER))
++        put(o, "XER = ctx->xer; ");
++    if (s.b & (1ull << BIT_LR))
++        put(o, "LR = ctx->lr; ");
++    if (s.b & (1ull << BIT_CTR))
++        put(o, "CTR = ctx->ctr; ");
++}
++
++// ----------------------------------------------- what holds for the whole game
++
++// Found in the text of all the chunks before rewriting any. See find_facts.
++typedef struct {
++    // r2 and r13: the program sets them once, at the start, so what they point
++    // at (the small variables) has a fixed address. 0 if that is not so.
++    u32 constant[32];
++    // _savegpr_14.._31 and _restgpr_14.._31: a store or load for each register,
++    // below r11. Nearly every function calls them on entry and exit.
++    u32 save_gprs, restore_gprs;
++} Facts;
++static Facts g_facts;
++
++typedef struct {
++    char address[64], access[2][64];
++} SavedRegister;
++static SavedRegister g_saved[32];
++
++// -------------------------------------------------------------------- units
++
++typedef struct {
++    const char* text;  // Without indentation nor line end.
++    u32 size;
++    u32 indent;
++} Line;
++
++// The text of one guest instruction, from its label to the next one.
++typedef struct {
++    u32 address;
++    u32 first, count;  // Lines after the label.
++    bool barrier;      // Runs on CPUState, as the emitter wrote it.
++    bool falls;        // Reaches the next unit.
++    bool entered;      // Reached with the registers in CPUState.
++    bool has_exit;
++    Set gen, must, may, exit_must;
++    Set dirty, live;       // On entry.
++    Set single, rounded;   // On entry. See Walk.
++    // Accesses in a row through the same pointer ask once where it goes: the
++    // first one, for all the distances from `low` to `high`.
++    bool near, near_first;
++    s32 low, high;
++    u32 targets[4];        // Units reached with the registers in locals.
++    u32 target_count;
++} Unit;
++
++typedef struct {
++    const Line* lines;
++    Unit* units;
++    u32 unit_count;
++    u32 constants;  // Registers with a value known by the facts above.
++} Function;
++
++// State while going over the lines of a unit. The same code analyzes (out ==
++// NULL) and writes, so both always agree.
++typedef struct {
++    const Function* function;
++    Unit* unit;
++    Out* out;
++    bool analyzing;  // Fill the unit's sets.
++    bool failed;     // Something not understood: the unit has to be a barrier.
++    Set uses, defs;  // Of the current line.
++    Set must, may;   // So far.
++    // Halves that hold a number with no more precision than a single; `rounded`
++    // ones also come from a conversion or an operation, not from raw bits.
++    Set single, rounded;
++    bool value_single, ps_single[2], ps_rounded[2];
++    u32 cr_bit;
++    bool ctr_true, cr_true, shift_cases, psq_checked;
++    bool memory;       // After the store that precedes leaving the function.
++    u32 memory_depth;
++    bool dead;         // Nothing reaches this point.
++    u32 depth;
++    bool conditional[32];
++    bool local_exit;
++    // How the access of this instruction finds its address: "", "plain_" (`at`
++    // points to what `ea` does, always RAM) or "near_" (see Unit).
++    const char* access;
++} Walk;
++
++static bool starts(const char* s, const char* prefix) {
++    return strncmp(s, prefix, strlen(prefix)) == 0;
++}
++static bool number(const char** p, u32* value) {
++    const char* s = *p;
++    if (*s < '0' || *s > '9')
++        return false;
++    u32 v = 0;
++    while (*s >= '0' && *s <= '9')
++        v = v * 10u + (u32)(*s++ - '0');
++    *p = s;
++    *value = v;
++    return true;
++}
++static bool literal(const char** p, const char* text) {
++    if (!starts(*p, text))
++        return false;
++    *p += strlen(text);
++    return true;
++}
++
++static u32 find_unit(const Function* f, u32 address) {
++    u32 low = 0, high = f->unit_count;
++    while (low < high) {
++        const u32 middle = (low + high) / 2u;
++        if (f->units[middle].address < address)
++            low = middle + 1u;
++        else
++            high = middle;
++    }
++    return low < f->unit_count && f->units[low].address == address ? low : UINT32_MAX;
++}
++
++// Copies text whose jumps to labels have to load the registers first.
++static void copy_entering(const Function* f, const char* s, Out* out) {
++    const char* p;
++    while ((p = strstr(s, "goto label_")) != NULL) {
++        const u32 u = find_unit(f, (u32)strtoul(p + 11, NULL, 16));
++        put_n(out, s, (size_t)(p - s));
++        if (u != UINT32_MAX) {
++            f->units[u].entered = true;
++            put(out, "goto enter_");
++        } else {
++            put(out, "goto label_");
++        }
++        s = p + 11;
++    }
++    put(out, s);
++}
++
++static bool is_conditional(const Walk* w) {
++    return w->depth != 0 && w->conditional[w->depth - 1u];
++}
++
++// ctx->gpr[N], ctx->ps[N].fpr ... -> locals. Notes what the line uses and sets.
++static bool registers(Walk* w, const char* s) {
++    Out* o = w->out;
++    const char* p;
++    while ((p = strstr(s, "ctx")) != NULL) {
++        put_n(o, s, (size_t)(p - s));
++        const bool word = p != s && ((p[-1] >= 'a' && p[-1] <= 'z') || p[-1] == '_');
++        if (word) {
++            w->failed = true;
++            return false;
++        }
++        const char* q = p + 3;
++        u32 n;
++        Set reg = k_none;
++        char name[24];
++        if (literal(&q, "->gpr[")) {
++            if (!number(&q, &n) || !literal(&q, "]") || n > 31u)
++                goto fail;
++            if ((w->function->constants & (1u << n)) && !starts(q, " = ")) {
++                putf(o, "0x%08Xu", g_facts.constant[n]);
++                s = q;
++                continue;
++            }
++            reg = set_gpr(n);
++            snprintf(name, sizeof(name), "R%u", n);
++        } else if (literal(&q, "->ps[")) {
++            u32 lane;
++            if (!number(&q, &n) || n > 31u)
++                goto fail;
++            if (literal(&q, "].fpr"))
++                lane = 0;
++            else if (literal(&q, "].ps1"))
++                lane = 1;
++            else
++                goto fail;
++            reg = set_fpr(n, lane);
++            snprintf(name, sizeof(name), lane ? "F%u.ps1" : "F%u.fpr", n);
++        } else if (literal(&q, "->xer")) {
++            reg = set_other(BIT_XER);
++            strcpy(name, "XER");
++        } else if (literal(&q, "->lr")) {
++            reg = set_other(BIT_LR);
++            strcpy(name, "LR");
++        } else if (literal(&q, "->ctr")) {
++            reg = set_other(BIT_CTR);
++            strcpy(name, "CTR");
++        } else if (literal(&q, "->downcount")) {
++            strcpy(name, "DC");
++        } else if (starts(q, "->msr") || starts(q, "->sr[") || starts(q, "->gqr[") ||
++                   starts(q, "->srr") || starts(q, "->hid2")) {
++            // Not registers of the program: they stay where they are.
++            put(o, "ctx");
++            s = q;
++            continue;
++        } else {
++            goto fail;
++        }
++        if (starts(q, " = "))
++            w->defs = set_or(w->defs, reg);
++        else if (starts(q, "--") || starts(q, "++"))
++            goto fail;
++        else if (q[0] == ' ' && q[1] && q[2] == '=' && strchr("+-*/|&^", q[1]) &&
++                 name[0] != 'D')
++            goto fail;
++        else
++            w->uses = set_or(w->uses, reg);
++        put(o, name);
++        s = q;
++        continue;
++    fail:
++        // Helpers that take the state but do not look at these registers.
++        if (p - s >= 0 && p[3] == ',') {
++            static const char* const helpers[] = {
++                "mem_read8(", "mem_read16(", "mem_read32(", "mem_read64(",
++                "mem_write8(", "mem_write16(", "mem_write32(", "mem_write64(",
++            };
++            static const char* const kept[] = {
++                "ppc_flat_pointer(", "ppc_fma(", "ppc_frsqrte(", "ppc_fres(",
++            };
++            bool found = false;
++            for (u32 i = 0; i < 8u && !found; ++i) {
++                const size_t length = strlen(helpers[i]);
++                if ((size_t)(p - s) >= length && strncmp(p - length, helpers[i], length) == 0) {
++                    // The caller's locals are in scope: a macro of its own.
++                    if (o && !o->failed) {
++                        o->size -= length;
++                        put(o, "l_");
++                        // Changes made by hand may also go somewhere else.
++                        if (starts(p, "ctx, ea)") || starts(p, "ctx, ea, "))
++                            put(o, w->access);
++                        put(o, helpers[i]);
++                        put(o, "ctx");
++                    }
++                    found = true;
++                }
++            }
++            for (u32 i = 0; i < 4u && !found; ++i) {
++                const size_t length = strlen(kept[i]);
++                if ((size_t)(p - s) >= length && strncmp(p - length, kept[i], length) == 0) {
++                    put(o, "ctx");
++                    found = true;
++                }
++            }
++            if (found) {
++                s = p + 3;
++                continue;
++            }
++        }
++        w->failed = true;
++        return false;
++    }
++    put(o, s);
++    return true;
++}
++
++static void commit(Walk* w, bool conditional) {
++    if (w->analyzing) {
++        w->unit->gen = set_or(w->unit->gen, set_not(w->uses, w->must));
++        if (conditional)
++            w->unit->gen = set_or(w->unit->gen, set_not(w->defs, w->must));
++    }
++    w->may = set_or(w->may, w->defs);
++    if (!conditional)
++        w->must = set_or(w->must, w->defs);
++    w->uses = w->defs = k_none;
++}
++
++// `precise` halves are the ones that got a number that fits a single.
++static void precision(Walk* w, Set defs, bool single, bool rounded, bool conditional) {
++    if (conditional) {
++        if (!single)
++            w->single = set_not(w->single, defs);
++        if (!rounded)
++            w->rounded = set_not(w->rounded, defs);
++        return;
++    }
++    w->single = single ? set_or(w->single, defs) : set_not(w->single, defs);
++    w->rounded = rounded ? set_or(w->rounded, defs) : set_not(w->rounded, defs);
++}
++static bool holds(Set state, Set regs) { return set_equal(set_and(state, regs), regs); }
++
++// Leaving the function: everything that may have changed goes to CPUState.
++static void store_before_exit(Walk* w) {
++    if (w->analyzing) {
++        Unit* u = w->unit;
++        u->exit_must = u->has_exit ? set_and(u->exit_must, w->must) : w->must;
++        u->has_exit = true;
++    }
++    if (w->out)
++        put_store(w->out, set_or(w->unit->dirty, w->may));
++}
++
++typedef struct {
++    const char* name;
++    u32 operands;       // After the destination.
++    u8 uses[3];         // 1 first half, 2 second half, 3 both; order as written.
++    u8 defs;
++    u8 single;          // Operand + 1 that is rounded to 25 bits, or 0.
++    bool rounds;
++} FloatOp;
++
++static const FloatOp k_float_ops[] = {
++    {"ppc_fadds", 2, {1, 1}, 3, 0, true},     {"ppc_fsubs", 2, {1, 1}, 3, 0, true},
++    {"ppc_fmuls", 2, {1, 1}, 3, 2, true},     {"ppc_fdivs", 2, {1, 1}, 3, 0, true},
++    {"ppc_frsp", 1, {1}, 3, 0, true},         {"ppc_fadd", 2, {1, 1}, 1, 0, false},
++    {"ppc_fsub", 2, {1, 1}, 1, 0, false},     {"ppc_fmul", 2, {1, 1}, 1, 0, false},
++    {"ppc_fdiv", 2, {1, 1}, 1, 0, false},     {"ppc_ps_add_op", 2, {3, 3}, 3, 0, true},
++    {"ppc_ps_sub_op", 2, {3, 3}, 3, 0, true}, {"ppc_ps_mul_op", 2, {3, 3}, 3, 2, true},
++    {"ppc_ps_div_op", 2, {3, 3}, 3, 0, true}, {"ppc_ps_muls0", 2, {3, 1}, 3, 2, true},
++    {"ppc_ps_muls1", 2, {3, 2}, 3, 2, true},  {"ppc_ps_madd_op", 3, {3, 3, 3}, 3, 2, true},
++    {"ppc_ps_madds0", 3, {3, 1, 3}, 3, 2, true},
++    {"ppc_ps_madds1", 3, {3, 2, 3}, 3, 2, true},
++    {"ppc_ps_sum0", 3, {1, 2, 2}, 3, 0, true},
++    {"ppc_ps_sum1", 3, {1, 1, 2}, 3, 0, true},
++    {"ppc_ps_res_op", 1, {3}, 3, 0, false},   {"ppc_ps_rsqrte_op", 1, {3}, 3, 0, false},
++};
++
++static Set halves(u32 n, u32 which) {
++    Set s = k_none;
++    if (which & 1u)
++        s = set_or(s, set_fpr(n, 0));
++    if (which & 2u)
++        s = set_or(s, set_fpr(n, 1));
++    return s;
++}
++
++static bool float_op(Walk* w, const char* s) {
++    const char* open = strchr(s, '(');
++    if (!open)
++        return false;
++    for (u32 i = 0; i < sizeof(k_float_ops) / sizeof(*k_float_ops); ++i) {
++        const FloatOp* op = &k_float_ops[i];
++        if (strlen(op->name) != (size_t)(open - s) ||
++            strncmp(s, op->name, (size_t)(open - s)) != 0)
++            continue;
++        const char* p = open;
++        u32 regs[4];
++        if (!literal(&p, "(ctx"))
++            return false;
++        for (u32 r = 0; r <= op->operands; ++r)
++            if (!literal(&p, ", ") || !number(&p, &regs[r]) || regs[r] > 31u)
++                return false;
++        for (u32 r = 0; r < op->operands; ++r)
++            w->uses = set_or(w->uses, halves(regs[r + 1u], op->uses[r]));
++        w->defs = halves(regs[0], op->defs);
++        const bool exact =
++            op->single &&
++            holds(w->single, halves(regs[op->single], op->uses[op->single - 1u]));
++        putf(w->out, "l_%s%s(%u", op->name + 4, exact ? "_exact" : "", regs[0]);
++        for (u32 r = 1; r <= op->operands; ++r)
++            putf(w->out, ", %u", regs[r]);
++        put(w->out, p);  // The flags, if any, and the end.
++        precision(w, w->defs, op->rounds, op->rounds, is_conditional(w));
++        commit(w, is_conditional(w));
++        return true;
++    }
++    return false;
++}
++
++static bool paired_access(Walk* w, const char* s) {
++    const char* p = s;
++    const bool load = starts(s, "ppc_psq_load_inline(ctx, ");
++    if (!load && !starts(s, "ppc_psq_store_inline(ctx, "))
++        return false;
++    p = strstr(p, "ctx, ") + 5;
++    u32 reg;
++    if (!number(&p, &reg) || reg > 31u || !literal(&p, "u, ea, "))
++        return false;
++    const bool one = starts(p, "true");
++    const char* end = strstr(p, ");");
++    if (!end)
++        return false;
++    const Set both = set_pair(reg);
++    if (!load)
++        w->uses = one ? set_fpr(reg, 0) : both;
++    commit(w, is_conditional(w));
++    put(w->out, "if (PPC_COLD(!l_");
++    put(w->out, w->access);
++    put(w->out, load ? "psq_load(" : "psq_store(");
++    putf(w->out, "%u, ea, ", reg);
++    put_n(w->out, p, (size_t)(end - p));
++    put(w->out, "))) { ");
++    store_before_exit(w);
++    put(w->out, "return; }");
++    if (load) {
++        w->defs = both;
++        precision(w, both, true, true, is_conditional(w));
++        commit(w, is_conditional(w));
++    }
++    w->psq_checked = true;
++    return true;
++}
++
++static bool condition_register(Walk* w, const char* s) {
++    const char* p = s;
++    if (starts(s, "ctx->cr = (ctx->cr & 0x0FFFFFFFu) | (cr_bits << 28);")) {
++        w->defs = set_other(BIT_CR);
++        put(w->out, "C0 = cr_bits;");
++    } else if (literal(&p, "ctx->cr = (ctx->cr & ~(0xFu << ")) {
++        u32 shift;
++        if (!number(&p, &shift) || shift > 28u || (shift & 3u) ||
++            !starts(p, ")) | (cr_bits << "))
++            return false;
++        const u32 k = 7u - shift / 4u;
++        w->defs = set_other(BIT_CR + k);
++        putf(w->out, "C%u = cr_bits;", k);
++    } else if (literal(&p, "bool cr_ok = (((ctx->cr & 0x")) {
++        char* end;
++        const u32 mask = (u32)strtoul(p, &end, 16);
++        u32 k = 0;
++        while (k < 8u && !(mask & (0xFu << (28u - 4u * k))))
++            ++k;
++        if (k == 8u || (mask & ~(0xFu << (28u - 4u * k))) || !starts(end, "u) != 0) == "))
++            return false;
++        w->uses = set_other(BIT_CR + k);
++        putf(w->out, "bool cr_ok = (((C%u & %uu", k, mask >> (28u - 4u * k));
++        put(w->out, end + 1);
++    } else if (starts(s, "u32 a = (ctx->cr >> (31u - ") ||
++               starts(s, "u32 b = (ctx->cr >> (31u - ")) {
++        u32 bit;
++        p = s + strlen("u32 a = (ctx->cr >> (31u - ");
++        if (!number(&p, &bit) || bit > 31u)
++            return false;
++        w->uses = set_other(BIT_CR + bit / 4u);
++        putf(w->out, "u32 %c = (C%u >> %u) & 1u;", s[4], bit / 4u, 3u - bit % 4u);
++    } else if (literal(&p, "u32 mask = 0x80000000u >> ")) {
++        if (!number(&p, &w->cr_bit) || w->cr_bit > 31u)
++            return false;
++    } else if (starts(s, "ctx->cr = (ctx->cr & ~mask) | (value ? mask : 0u);")) {
++        const u32 k = w->cr_bit / 4u, mask = 8u >> (w->cr_bit % 4u);
++        w->uses = w->defs = set_other(BIT_CR + k);
++        putf(w->out, "C%u = (C%u & ~%uu) | (value ? %uu : 0u);", k, k, mask, mask);
++    } else if (literal(&p, "ctx->cr = (ctx->cr & ~0x")) {
++        char* end;
++        u32 reg;
++        const u32 mask = (u32)strtoul(p, &end, 16);
++        p = end;
++        if (!literal(&p, "u) | (ctx->gpr[") || !number(&p, &reg) || reg > 31u)
++            return false;
++        w->uses = set_gpr(reg);
++        for (u32 k = 0; k < 8; ++k) {
++            const u32 field = (mask >> (28u - 4u * k)) & 0xFu;
++            if (field == 0xFu) {
++                w->defs = set_or(w->defs, set_other(BIT_CR + k));
++                putf(w->out, "C%u = (R%u >> %u) & 15u; ", k, reg, 28u - 4u * k);
++            } else if (field) {
++                return false;
++            }
++        }
++    } else if (literal(&p, "ctx->gpr[")) {
++        u32 reg;
++        if (!number(&p, &reg) || reg > 31u || !starts(p, "] = ctx->cr;"))
++            return false;
++        w->uses = k_all_cr;
++        w->defs = set_gpr(reg);
++        putf(w->out, "R%u = (C0 << 28) | (C1 << 24) | (C2 << 20) | (C3 << 16) | "
++                     "(C4 << 12) | (C5 << 8) | (C6 << 4) | C7;", reg);
++    } else {
++        return false;
++    }
++    commit(w, is_conditional(w));
++    return true;
++}
++
++static bool compare_floats(Walk* w, const char* s) {
++    const char* p = s;
++    u32 k, a, b, lane_a, lane_b;
++    if (!literal(&p, "ppc_fcmp(ctx, ") || !number(&p, &k) || k > 7u ||
++        !literal(&p, ", ctx->ps[") || !number(&p, &a) || a > 31u)
++        return false;
++    lane_a = starts(p, "].ps1") ? 1u : 0u;
++    p += 5;
++    if (!literal(&p, ", ctx->ps[") || !number(&p, &b) || b > 31u)
++        return false;
++    lane_b = starts(p, "].ps1") ? 1u : 0u;
++    p += 5;
++    w->uses = set_or(set_fpr(a, lane_a), set_fpr(b, lane_b));
++    w->defs = set_other(BIT_CR + k);
++    putf(w->out, "l_fcmp(%u, F%u.%s, F%u.%s", k, a, lane_a ? "ps1" : "fpr", b,
++         lane_b ? "ps1" : "fpr");
++    put(w->out, p);
++    commit(w, is_conditional(w));
++    return true;
++}
++
++// lmw and stmw.
++static bool multiple_access(Walk* w, const char* s) {
++    const char* p = s;
++    u32 first;
++    if (!literal(&p, "for (u32 r = ") || !number(&p, &first) || first > 31u ||
++        !literal(&p, "; r < 32; r++, ea += 4) "))
++        return false;
++    const bool load = starts(p, "ctx->gpr[r] = mem_read32(ctx, ea);");
++    if (!load && !starts(p, "mem_write32(ctx, ea, ctx->gpr[r]);"))
++        return false;
++    for (u32 r = first; r < 32u; ++r) {
++        if (load) {
++            w->defs = set_or(w->defs, set_gpr(r));
++            putf(w->out, "R%u = l_%smem_read32(ctx, ea); ea += 4u; ", r, w->access);
++        } else {
++            w->uses = set_or(w->uses, set_gpr(r));
++            putf(w->out, "l_%smem_write32(ctx, ea, R%u); ea += 4u; ", w->access, r);
++        }
++        if (*w->access)
++            put(w->out, "at += 4; ");
++    }
++    commit(w, is_conditional(w));
++    return true;
++}
++
++// The precision of what `line` leaves in the registers it sets.
++static void track_precision(Walk* w, const char* s, bool conditional) {
++    Set defs = w->defs;
++    defs.a &= ~0xFFFFFFFFull;
++    defs.b &= 0xFFFFFFFFull;
++    if (starts(s, "f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));")) {
++        w->value_single = s[strlen("f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));")] == '\0';
++        return;
++    }
++    if (starts(s, "f64 ps0 = ctx->ps[") || starts(s, "f64 ps1 = ctx->ps[")) {
++        const u32 which = s[6] == '1';
++        w->ps_single[which] = holds(w->single, w->uses);
++        w->ps_rounded[which] = holds(w->rounded, w->uses);
++        return;
++    }
++    if (strstr(s, "value = "))
++        w->value_single = false;
++    if (!defs.a && !defs.b)
++        return;
++    const char* source = strstr(s, " = ") + 3;
++    bool single = false, rounded = false;
++    if (strcmp(source, "value;") == 0) {
++        single = w->value_single;
++    } else if (strcmp(source, "ps0;") == 0 || strcmp(source, "ps1;") == 0) {
++        single = w->ps_single[source[2] == '1'];
++        rounded = w->ps_rounded[source[2] == '1'];
++    } else if (starts(source, "ctx->ps[") || starts(source, "(ctx->ps[") ||
++               starts(source, "dolrecomp_f64_from_bits(dolrecomp_f64_to_bits(ctx->ps[")) {
++        // Moves, changes of sign and selections. For the latter this also asks
++        // for the number compared, which costs nothing.
++        const bool simple = starts(source, "dolrecomp")
++                                ? strstr(source, "0x8000000000000000ull)") ||
++                                      strstr(source, "0x7FFFFFFFFFFFFFFFull)")
++                                : source[0] == '(' ? strstr(source, " >= 0.0) ? ") != NULL
++                                                   : strstr(source, " = ") == NULL;
++        single = simple && holds(w->single, w->uses);
++        rounded = simple && holds(w->rounded, w->uses);
++    } else if (starts(source, "dolrecomp_ps_from_bits(")) {
++        single = true;
++    }
++    precision(w, defs, single, rounded, conditional);
++}
++
++static void local_jump(Walk* w, u32 address) {
++    const u32 target = find_unit(w->function, address);
++    if (target == UINT32_MAX) {
++        w->failed = true;
++        return;
++    }
++    if (!w->analyzing)
++        return;
++    Unit* u = w->unit;
++    for (u32 i = 0; i < u->target_count; ++i)
++        if (u->targets[i] == target)
++            return;
++    if (u->target_count == 4u)
++        w->failed = true;
++    else
++        u->targets[u->target_count++] = target;
++}
++
++static void open_block(Walk* w, bool conditional) {
++    if (w->depth == 32u) {
++        w->failed = true;
++        return;
++    }
++    const bool outer = is_conditional(w);
++    w->conditional[w->depth++] = outer || conditional;
++}
++
++// The stack is always in RAM, and so are the small variables: those accesses do
++// not have to ask where they go.
++static void plain_address(Walk* w, const char* s) {
++    const char* p = s + strlen("u32 ea = ctx->gpr[");
++    u32 base;
++    w->access = "";
++    if (!starts(s, "u32 ea = ctx->gpr[") || !number(&p, &base) || base > 31u ||
++        !literal(&p, "] + (u32)(s32)("))
++        return;
++    const char* end = strstr(p, ");");
++    if (!end)
++        return;
++    const bool constant = (w->function->constants & (1u << base)) != 0;
++    if (base != 1u && !constant && strcmp(end, "); /* stack */") != 0) {
++        const Unit* u = w->unit;
++        if (!u->near)
++            return;
++        w->access = "near_";
++        if (u->near_first)
++            putf(w->out, " B%u = l_near(R%u, %d, %d);", base, base, u->low, u->high);
++        putf(w->out, " u8* const near = B%u; const s32 at = %d;", base, atoi(p) - u->low);
++        return;
++    }
++    w->access = "plain_";
++    if (constant)
++        putf(w->out, " u8* at = l_plain(0x%08Xu, ", g_facts.constant[base]);
++    else
++        putf(w->out, " u8* at = l_plain(R%u, ", base);
++    put_n(w->out, p, (size_t)(end - p));
++    put(w->out, ");");
++}
++
++static void walk_line(Walk* w, const Line* line) {
++    char s[2048];
++    if (line->size >= sizeof(s)) {
++        w->failed = true;
++        return;
++    }
++    memcpy(s, line->text, line->size);
++    s[line->size] = '\0';
++    Out* o = w->out;
++
++    if (s[0] == '}' && !w->memory && w->depth == 0) {
++        w->failed = true;  // The end of the function is not part of a unit.
++        return;
++    }
++    // Nothing gets here, but the blocks that were open have to be closed.
++    if (w->dead) {
++        if (s[0] == '}' && s[1] == '\0') {
++            --w->depth;
++            put(o, "}\n");
++        } else if (s[0] == '}') {
++            // Another branch of the same block.
++            --w->depth;
++            w->dead = false;
++            open_block(w, true);
++            put(o, s);
++            put(o, "\n");
++            w->failed = true;  // Not something the emitter writes.
++        } else if (s[0] && s[line->size - 1u] == '{') {
++            w->failed = true;
++        }
++        return;
++    }
++    if (w->memory) {
++        if (s[0] == '}') {
++            if (w->depth == w->memory_depth) {
++                w->memory = false;
++                w->dead = !is_conditional(w);
++            }
++            --w->depth;
++            if (s[1] != '\0')
++                w->failed = true;
++        } else if (s[0] && s[line->size - 1u] == '{') {
++            open_block(w, true);
++        }
++        copy_entering(w->function, s, o);
++        put(o, "\n");
++        return;
++    }
++
++    if (s[0] == '\0')
++        return;
++    if (starts(s, "//")) {
++        if (s[line->size - 1u] == '\\')
++            w->failed = true;
++        put(o, s);
++        put(o, "\n");
++        return;
++    }
++    if (s[0] == '#') {
++        if (starts(s, "#define") || starts(s, "#undef")) {
++            w->failed = true;
++            return;
++        }
++        put(o, s);
++        put(o, "\n");
++        return;
++    }
++
++    const bool conditional = is_conditional(w);
++    if (starts(s, "ctx->pc = ")) {
++        // The system instructions say where they are and go on.
++        if (w->depth == 0 && starts(s, "ctx->pc = 0x") &&
++            (u32)strtoul(s + 12, NULL, 16) == w->unit->address) {
++            put(o, s);
++            put(o, "\n");
++            return;
++        }
++        store_before_exit(w);
++        w->memory = true;
++        w->memory_depth = w->depth;
++        put(o, s);
++        put(o, "\n");
++        return;
++    }
++    if (starts(s, "if (!ppc_fp_available_inline(ctx, ")) {
++        const char* end = strstr(s, ")) return;");
++        if (!end || end[10] != '\0') {
++            w->failed = true;
++            return;
++        }
++        put(o, "if (PPC_COLD(!");
++        put_n(o, s + 5, (size_t)(end + 1 - (s + 5)));
++        put(o, ")) { ");
++        store_before_exit(w);
++        put(o, "return; }\n");
++        return;
++    }
++    if (strcmp(s, "if (ctx->exception) return;") == 0) {
++        // The paired accesses above say so themselves.
++        if (!w->psq_checked)
++            w->failed = true;
++        return;
++    }
++    if (starts(s, "goto label_")) {
++        local_jump(w, (u32)strtoul(s + 11, NULL, 16));
++        put(o, s);
++        put(o, "\n");
++        if (!conditional)
++            w->dead = true;
++        return;
++    }
++    if (strstr(s, "return") || strstr(s, "goto ")) {
++        w->failed = true;
++        return;
++    }
++
++    if (strcmp(s, "{") == 0) {
++        open_block(w, false);
++        put(o, "{\n");
++        return;
++    }
++    if (s[0] == '}') {
++        --w->depth;
++        if (s[1] == '\0') {
++            put(o, "}\n");
++            return;
++        }
++        // } else {
++        if (s[line->size - 1u] != '{') {
++            w->failed = true;
++            return;
++        }
++    }
++    if (s[line->size - 1u] == '{') {
++        bool always = false;
++        if (strcmp(s, "if (ctr_ok && cr_ok) {") == 0)
++            always = w->ctr_true && w->cr_true;
++        if (strcmp(s, "if (sh == 0) {") == 0)
++            w->shift_cases = true;
++        if (always)
++            put(o, "{");
++        else
++            registers(w, s);
++        if (w->defs.a || w->defs.b)
++            w->failed = true;
++        commit(w, true);
++        put(o, "\n");
++        open_block(w, !always);
++        return;
++    }
++
++    if (strcmp(s, "bool ctr_ok = true;") == 0)
++        w->ctr_true = true;
++    if (strcmp(s, "bool cr_ok = true;") == 0)
++        w->cr_true = true;
++
++    bool done = false;
++    if (starts(s, "ppc_")) {
++        done = float_op(w, s) || paired_access(w, s) || compare_floats(w, s) ||
++               strcmp(s, "ppc_memory_fence();") == 0;
++        if (done && starts(s, "ppc_memory_fence"))
++            put(o, s);
++        if (!done) {
++            w->failed = true;
++            return;
++        }
++    } else if (strstr(s, "ctx->cr") || starts(s, "u32 mask = 0x80000000u >> ")) {
++        if (!condition_register(w, s)) {
++            w->failed = true;
++            return;
++        }
++        done = true;
++    } else if (starts(s, "for (u32 r = ")) {
++        if (!multiple_access(w, s)) {
++            w->failed = true;
++            return;
++        }
++        done = true;
++    } else if (strcmp(s, "while (n < 32 && ((v & (0x80000000u >> n)) == 0)) n++;") == 0) {
++        put(o, "n = v ? (u32)__builtin_clz(v) : 32u;");
++        done = true;
++    } else if (strcmp(s, "ctx->ctr--;") == 0) {
++        w->uses = w->defs = set_other(BIT_CTR);
++        put(o, "CTR--;");
++        commit(w, conditional);
++        done = true;
++    } else if (starts(s, "{ u64 result; if (ppc_fctiw(ctx, ctx->ps[")) {
++        const char* p = s + strlen("{ u64 result; if (ppc_fctiw(ctx, ctx->ps[");
++        u32 from, to;
++        if (!number(&p, &from) || from > 31u ||
++            !literal(&p, "].fpr, true, &result)) ctx->ps[") || !number(&p, &to) || to > 31u) {
++            w->failed = true;
++            return;
++        }
++        w->uses = set_fpr(from, 0);
++        w->defs = set_fpr(to, 0);
++        putf(o, "F%u.fpr = l_fctiwz(F%u.fpr, F%u.fpr);", to, from, to);
++        // Without the fast floating point it can leave the register alone.
++        w->uses = set_or(w->uses, w->defs);
++        precision(w, w->defs, false, false, conditional);
++        commit(w, conditional);
++        done = true;
++    } else if (starts(s, "if (ppc_fma(ctx, ")) {
++        // Never false: what follows always runs.
++        s[line->size - 1u] = '\0';
++        put(o, "(void)");
++        registers(w, s + 4);
++        put(o, ";\n");
++        commit(w, conditional);
++        return;
++    } else if (starts(s, "ctx->ps[") && strstr(s, ".ps1 = result;")) {
++        const char* p = s + 8;
++        u32 a, b;
++        if (!number(&p, &a) || a > 31u || !literal(&p, "].fpr = ctx->ps[") ||
++            !number(&p, &b) || a != b) {
++            w->failed = true;
++            return;
++        }
++        w->defs = set_pair(a);
++        putf(o, "F%u.fpr = F%u.ps1 = result;", a, a);
++        // The emitter only writes this one for the single precision fma.
++        precision(w, w->defs, true, true, conditional);
++        commit(w, conditional);
++        done = true;
++    }
++    if (done) {
++        put(o, "\n");
++        return;
++    }
++
++    const bool one_line_if = starts(s, "if (") || strstr(s, " if (") || starts(s, "for (") ||
++                             starts(s, "while (");
++    const bool store_rounded = starts(s, "mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[");
++    if (store_rounded) {
++        const char* p = s + strlen("mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[");
++        u32 reg;
++        if (number(&p, &reg) && reg < 32u && strcmp(p, "].fpr));") == 0 &&
++            holds(w->rounded, set_fpr(reg, 0))) {
++            w->uses = set_fpr(reg, 0);
++            putf(o, "l_%smem_write32(ctx, ea, l_single_bits(F%u.fpr));\n",
++                 w->access, reg);
++            commit(w, conditional);
++            return;
++        }
++    }
++    if (!registers(w, s))
++        return;
++    if (starts(s, "u32 ea = "))
++        plain_address(w, s);
++    put(o, "\n");
++    bool sure = !conditional && !one_line_if;
++    // The three cases of a shift all set the register.
++    if (conditional && w->shift_cases && !one_line_if)
++        sure = true;
++    track_precision(w, s, !sure);
++    commit(w, !sure);
++}
++
++static void walk_unit(Function* f, Unit* u, Out* out, bool analyzing) {
++    Walk w;
++    memset(&w, 0, sizeof(w));
++    w.function = f;
++    w.unit = u;
++    w.access = "";
++    w.out = out;
++    w.analyzing = analyzing;
++    w.single = u->single;
++    w.rounded = u->rounded;
++    for (u32 i = 0; i < u->count && !w.failed; ++i)
++        walk_line(&w, &f->lines[u->first + i]);
++    if (analyzing) {
++        u->must = w.must;
++        u->may = w.may;
++        u->falls = !w.dead && !(w.memory && w.memory_depth == 0);
++        if (w.failed || (w.depth != 0))
++            u->barrier = true;
++        if (w.memory && w.memory_depth != 0)
++            u->barrier = true;
++        // Anything else that writes the pc has to leave.
++        if (w.memory) {
++            u32 last = u->count;
++            while (last && f->lines[u->first + last - 1u].size == 0)
++                --last;
++            if (!last || f->lines[u->first + last - 1u].size != 7u ||
++                memcmp(f->lines[u->first + last - 1u].text, "return;", 7) != 0)
++                u->barrier = true;
++        }
++    }
++    u->single = w.single;
++    u->rounded = w.rounded;
++}
++
++static void write_barrier(Function* f, u32 index, Out* out) {
++    Unit* u = &f->units[index];
++    put_store(out, u->dirty);
++    put(out, "\n");
++    for (u32 i = 0; i < u->count; ++i) {
++        const Line* line = &f->lines[u->first + i];
++        char* s = (char*)malloc(line->size + 1u);
++        if (!s) {
++            out->failed = true;
++            return;
++        }
++        memcpy(s, line->text, line->size);
++        s[line->size] = '\0';
++        copy_entering(f, s, out);
++        put(out, "\n");
++        free(s);
++    }
++    if (index + 1u < f->unit_count)
++        putf(out, "goto enter_%08X;\n", f->units[index + 1u].address);
++}
++
++// ---------------------------------------------------------------- functions
++
++static bool line_is(const Line* l, const char* text) {
++    return l->size == strlen(text) && memcmp(l->text, text, l->size) == 0;
++}
++static bool line_starts(const Line* l, const char* text) {
++    const size_t n = strlen(text);
++    return l->size >= n && memcmp(l->text, text, n) == 0;
++}
++
++static void analyze(Function* f) {
++    const u32 count = f->unit_count;
++    for (u32 i = 0; i < count; ++i) {
++        Unit* u = &f->units[i];
++        walk_unit(f, u, NULL, true);
++        u->single = u->rounded = k_none;
++        if (u->barrier) {
++            u->gen = u->may = k_none;
++            u->must = k_all;
++            u->exit_must = k_none;
++            u->has_exit = true;
++            u->falls = false;
++            u->target_count = 0;
++            if (i + 1u < count)
++                f->units[i + 1u].entered = true;
++            for (u32 l = 0; l < u->count; ++l) {
++                const Line* line = &f->lines[u->first + l];
++                for (u32 c = 0; c + 11u < line->size; ++c) {
++                    if (memcmp(line->text + c, "goto label_", 11) != 0)
++                        continue;
++                    const u32 t = find_unit(f, (u32)strtoul(line->text + c + 11, NULL, 16));
++                    if (t != UINT32_MAX)
++                        f->units[t].entered = true;
++                }
++            }
++        }
++    }
++
++    // Forwards: registers that may differ from CPUState.
++    for (bool changed = true; changed;) {
++        changed = false;
++        for (u32 i = 0; i < count; ++i) {
++            const Unit* u = &f->units[i];
++            const Set out = u->barrier ? k_none : set_or(u->dirty, u->may);
++            for (u32 t = 0; t < u->target_count + (u->falls ? 1u : 0u); ++t) {
++                const u32 to = t < u->target_count ? u->targets[t] : i + 1u;
++                if (to >= count)
++                    continue;
++                const Set in = set_or(f->units[to].dirty, out);
++                if (!set_equal(in, f->units[to].dirty)) {
++                    f->units[to].dirty = in;
++                    changed = true;
++                }
++            }
++        }
++    }
++
++    // Backwards: registers whose local has to be right. Leaving needs all that
++    // may have changed, including on the paths where they did not.
++    for (bool changed = true; changed;) {
++        changed = false;
++        for (u32 i = count; i-- > 0;) {
++            Unit* u = &f->units[i];
++            Set in = k_none;
++            for (u32 t = 0; t < u->target_count + (u->falls ? 1u : 0u); ++t) {
++                const u32 to = t < u->target_count ? u->targets[t] : i + 1u;
++                if (to < count)
++                    in = set_or(in, f->units[to].live);
++            }
++            in = set_or(set_not(in, u->must), u->gen);
++            if (u->has_exit)
++                in = set_or(in, set_not(u->dirty, u->exit_must));
++            if (!set_equal(in, u->live)) {
++                u->live = in;
++                changed = true;
++            }
++        }
++    }
++
++    // Forwards: numbers that fit a single on every path.
++    Set* single = (Set*)malloc((size_t)count * 2u * sizeof(Set));
++    if (!single)
++        return;
++    Set* rounded = single + count;
++    for (u32 i = 0; i < count; ++i)
++        single[i] = rounded[i] = f->units[i].entered || i == 0 ? k_none : k_all;
++    for (bool changed = true; changed;) {
++        changed = false;
++        for (u32 i = 0; i < count; ++i) {
++            Unit* u = &f->units[i];
++            if (u->barrier)
++                continue;
++            u->single = single[i];
++            u->rounded = rounded[i];
++            walk_unit(f, u, NULL, false);
++            for (u32 t = 0; t < u->target_count + (u->falls ? 1u : 0u); ++t) {
++                const u32 to = t < u->target_count ? u->targets[t] : i + 1u;
++                if (to >= count)
++                    continue;
++                const Set s = set_and(single[to], u->single);
++                const Set r = set_and(rounded[to], u->rounded);
++                if (!set_equal(s, single[to]) || !set_equal(r, rounded[to])) {
++                    single[to] = s;
++                    rounded[to] = r;
++                    changed = true;
++                }
++            }
++        }
++    }
++    for (u32 i = 0; i < count; ++i) {
++        f->units[i].single = single[i];
++        f->units[i].rounded = rounded[i];
++    }
++    free(single);
++}
++
++static Line text_line(const char* text) { return (Line){text, (u32)strlen(text), 0}; }
++
++// Replaces calls to the functions that save and restore registers with what they
++// do. `extra` is where the new lines go. Returns how many it wrote.
++static u32 inline_saves(Function* f, Line* lines, u32 extra) {
++    static const char* const charges[] = {
++        "ctx->downcount -= 2;",  "ctx->downcount -= 3;",  "ctx->downcount -= 4;",
++        "ctx->downcount -= 5;",  "ctx->downcount -= 6;",  "ctx->downcount -= 7;",
++        "ctx->downcount -= 8;",  "ctx->downcount -= 9;",  "ctx->downcount -= 10;",
++        "ctx->downcount -= 11;", "ctx->downcount -= 12;", "ctx->downcount -= 13;",
++        "ctx->downcount -= 14;", "ctx->downcount -= 15;", "ctx->downcount -= 16;",
++        "ctx->downcount -= 17;", "ctx->downcount -= 18;", "ctx->downcount -= 19;",
++    };
++    const u32 begin = extra;
++    for (u32 i = 0; i + 1u < f->unit_count; ++i) {
++        Unit* u = &f->units[i];
++        if (u->count < 5u || f->units[i + 1u].address != u->address + 4u)
++            continue;
++        u32 at = UINT32_MAX;
++        for (u32 l = 0; l + 3u < u->count; ++l)
++            if (line_starts(&lines[u->first + l], "// ") && lines[u->first + l].size > 15u &&
++                memcmp(lines[u->first + l].text + 11, ": bl ", 5) == 0)
++                at = u->first + l;
++        if (at == UINT32_MAX || !line_is(&lines[at + 1u], "{") ||
++            !line_starts(&lines[at + 2u], "ctx->lr = 0x") ||
++            !line_starts(&lines[at + 3u], "ctx->pc = 0x"))
++            continue;
++        const u32 target = (u32)strtoul(lines[at + 3u].text + 12, NULL, 16);
++        const bool save = g_facts.save_gprs && target - g_facts.save_gprs <= 68u;
++        const bool restore = g_facts.restore_gprs && target - g_facts.restore_gprs <= 68u;
++        if ((!save && !restore) ||
++            (u32)strtoul(lines[at + 2u].text + 12, NULL, 16) != u->address + 4u)
++            continue;
++        const u32 from = 14u + (target - (save ? g_facts.save_gprs : g_facts.restore_gprs)) / 4u;
++        const u32 first = extra;
++        for (u32 l = u->first; l <= at + 2u; ++l)
++            lines[extra++] = lines[l];
++        lines[extra++] = text_line(charges[31u - from]);
++        for (u32 n = from; n < 32u; ++n) {
++            lines[extra++] = text_line("{");
++            lines[extra++] = text_line(g_saved[n].address);
++            lines[extra++] = text_line(g_saved[n].access[restore]);
++            lines[extra++] = text_line("}");
++        }
++        lines[extra++] = text_line("}");
++        u->first = first;
++        u->count = extra - first;
++    }
++    return extra - begin;
++}
++
++// The register and the distance of the only access of a unit, if it has the form
++// that near accesses can take.
++static bool near_access(const Function* f, const Unit* u, u32* base, s32* distance) {
++    const char* found = NULL;
++    u32 depth = 0;
++    for (u32 i = 0; i < u->count; ++i) {
++        const Line* l = &f->lines[u->first + i];
++        if (line_starts(l, "for (") || line_starts(l, "return") || l->size > 200u)
++            return false;
++        if (line_starts(l, "u32 ea = ctx->gpr[")) {
++            if (found || depth != 1u)
++                return false;
++            found = l->text + 18;
++        }
++        if (l->size && l->text[0] == '}')
++            --depth;
++        if (l->size && l->text[l->size - 1u] == '{')
++            ++depth;
++    }
++    if (!found || !number(&found, base) || !literal(&found, "] + (u32)(s32)("))
++        return false;
++    *distance = atoi(found);
++    return *base != 1u && *base < 32u && !(f->constants & (1u << *base));
++}
++
++typedef struct {
++    u32 first, last;  // Units. `next` links them.
++    u32 count;
++    s32 low, high;
++} Run;
++
++static bool close_run(Function* f, Run* run, const u32* next) {
++    const bool worth = run->count >= 2u;
++    for (u32 k = 0, at = run->first; worth && k < run->count; ++k, at = next[at]) {
++        Unit* u = &f->units[at];
++        u->near = true;
++        u->near_first = k == 0;
++        u->low = run->low;
++        u->high = run->high;
++    }
++    run->count = 0;
++    return worth;
++}
++
++// Finds the accesses in a row through each register: with no way in between
++// them and without setting it. Returns the registers that have some.
++static u32 find_near(Function* f) {
++    Run runs[32];
++    u32 used = 0;
++    memset(runs, 0, sizeof(runs));
++    bool* joined = (bool*)calloc(f->unit_count, sizeof(bool));
++    u32* next = (u32*)calloc(f->unit_count, sizeof(u32));
++    for (u32 i = 0; joined && next && i < f->unit_count; ++i)
++        for (u32 t = 0; t < f->units[i].target_count; ++t)
++            if (f->units[i].targets[t] < f->unit_count)
++                joined[f->units[i].targets[t]] = true;
++    for (u32 i = 0; joined && next && i <= f->unit_count; ++i) {
++        const Unit* u = i < f->unit_count ? &f->units[i] : NULL;
++        const bool fresh = !u || i == 0 || u->barrier || u->entered || joined[i] ||
++                           !f->units[i - 1u].falls;
++        u32 base = 0;
++        s32 distance = 0;
++        if (fresh)
++            for (u32 n = 0; n < 32u; ++n)
++                used |= close_run(f, &runs[n], next) ? 1u << n : 0u;
++        if (!u || u->barrier)
++            continue;
++        if (near_access(f, u, &base, &distance)) {
++            Run* run = &runs[base];
++            if (!run->count) {
++                run->first = i;
++                run->low = run->high = distance;
++            } else {
++                next[run->last] = i;
++                if (distance < run->low)
++                    run->low = distance;
++                if (distance > run->high)
++                    run->high = distance;
++            }
++            run->last = i;
++            ++run->count;
++        }
++        // The registers it sets start again after it.
++        for (u32 n = 0; n < 32u; ++n)
++            if (u->may.a & (1ull << n))
++                used |= close_run(f, &runs[n], next) ? 1u << n : 0u;
++    }
++    free(joined);
++    free(next);
++    return used;
++}
++
++static bool rewrite_function(const Line* source, u32 count, Out* out, CLocalsReport* report) {
++    const Line* lines = source;
++    // lines[0] is the signature and lines[count - 1] the closing brace.
++    u32 units = 0, header = 0;
++    for (u32 i = 1; i + 1u < count; ++i)
++        if (line_starts(&lines[i], "label_")) {
++            if (!units)
++                header = i;
++            ++units;
++        }
++    if (!units)
++        return false;
++    // Room for the calls that inline_saves replaces, at most one per unit.
++    u32 calls = 0;
++    for (u32 i = header; i < count; ++i)
++        calls += lines[i].size > 15u && memcmp(lines[i].text, "// ", 3) == 0 &&
++                 memcmp(lines[i].text + 11, ": bl ", 5) == 0;
++    Line* own = (Line*)malloc(((size_t)count + (size_t)calls * 96u) * sizeof(Line));
++    Function f = {own, (Unit*)calloc(units, sizeof(Unit)), 0, 0};
++    if (!f.units || !own) {
++        free(own);
++        free(f.units);
++        out->failed = true;
++        return true;
++    }
++    memcpy(own, source, count * sizeof(Line));
++    for (u32 n = 0; n < 32u; ++n) {
++        char set[32];
++        snprintf(set, sizeof(set), "ctx->gpr[%u] = ", n);
++        bool constant = g_facts.constant[n] != 0;
++        for (u32 i = header; i < count && constant; ++i)
++            constant = !line_starts(&lines[i], set);
++        if (constant)
++            f.constants |= 1u << n;
++    }
++    for (u32 i = header; i + 1u < count; ++i) {
++        if (line_starts(&lines[i], "label_")) {
++            Unit* u = &f.units[f.unit_count++];
++            u->address = (u32)strtoul(lines[i].text + 6, NULL, 16);
++            u->first = i + 1u;
++        } else {
++            ++f.units[f.unit_count - 1u].count;
++        }
++    }
++
++    inline_saves(&f, own, count);
++
++    // Jumps in the header and after calls enter with everything in CPUState.
++    // The latter are found by writing the function once.
++    for (u32 i = 1; i < header; ++i) {
++        char s[256];
++        if (lines[i].size >= sizeof(s))
++            continue;
++        memcpy(s, lines[i].text, lines[i].size);
++        s[lines[i].size] = '\0';
++        Out scratch = {0};
++        copy_entering(&f, s, &scratch);
++        free(scratch.data);
++    }
++    analyze(&f);
++    const u32 near = find_near(&f);
++
++    char line[96];
++    put_n(out, lines[0].text, lines[0].size);
++    put(out, "\n");
++    Set used = k_none;
++    for (u32 i = 0; i < f.unit_count; ++i) {
++        const Unit* u = &f.units[i];
++        if (!u->barrier)
++            used = set_or(used, set_or(u->gen, u->may));
++        used = set_or(used, u->live);
++    }
++    for (u32 n = 0; n < 32; ++n)
++        if (used.a & (1ull << n))
++            putf(out, "u32 R%u; ", n);
++    for (u32 n = 0; n < 32; ++n)
++        if ((used.a & (1ull << (32u + n))) || (used.b & (1ull << n)))
++            putf(out, "PPCPair F%u; ", n);
++    for (u32 k = 0; k < 8; ++k)
++        if (used.b & (1ull << (BIT_CR + k)))
++            putf(out, "u32 C%u; ", k);
++    if (used.b & (1ull << BIT_XER))
++        put(out, "u32 XER; ");
++    if (used.b & (1ull << BIT_LR))
++        put(out, "u32 LR; ");
++    if (used.b & (1ull << BIT_CTR))
++        put(out, "u32 CTR; ");
++    for (u32 n = 0; n < 32; ++n)
++        if (near & (1u << n))
++            putf(out, "u8* B%u; ", n);
++    put(out, "s64 DC; u8* const RAM = ctx->ram; (void)DC; (void)RAM;\n");
++    for (u32 i = 1; i < header; ++i) {
++        char s[256];
++        if (lines[i].size >= sizeof(s)) {
++            out->failed = true;
++            break;
++        }
++        memcpy(s, lines[i].text, lines[i].size);
++        s[lines[i].size] = '\0';
++        copy_entering(&f, s, out);
++        put(out, "\n");
++    }
++    for (u32 i = 0; i < f.unit_count; ++i) {
++        Unit* u = &f.units[i];
++        snprintf(line, sizeof(line), "label_%08X:;\n", u->address);
++        put(out, line);
++        if (u->barrier) {
++            write_barrier(&f, i, out);
++            if (report)
++                ++report->barriers;
++        } else {
++            walk_unit(&f, u, out, false);
++        }
++    }
++    for (u32 i = 0; i < f.unit_count; ++i) {
++        if (!f.units[i].entered)
++            continue;
++        putf(out, "enter_%08X: ", f.units[i].address);
++        put_load(out, f.units[i].live);
++        putf(out, "goto label_%08X;\n", f.units[i].address);
++    }
++    put(out, "}\n");
++    if (report) {
++        ++report->functions;
++        report->units += f.unit_count;
++    }
++    free(f.units);
++    free(own);
++    return true;
++}
++
++char* c_locals_rewrite(const char* text, size_t size, size_t* out_size,
++                       CLocalsReport* report) {
++    u32 count = 0;
++    for (size_t i = 0; i < size; ++i)
++        count += text[i] == '\n';
++    Line* lines = (Line*)malloc(((size_t)count + 1u) * sizeof(*lines));
++    Out out = {0};
++    if (!lines)
++        return NULL;
++    count = 0;
++    for (size_t i = 0; i < size;) {
++        size_t end = i;
++        while (end < size && text[end] != '\n')
++            ++end;
++        size_t first = i, last = end;
++        while (first < last && text[first] == ' ')
++            ++first;
++        while (last > first && (text[last - 1u] == '\r' || text[last - 1u] == ' '))
++            --last;
++        lines[count++] = (Line){text + first, (u32)(last - first), (u32)(first - i)};
++        i = end + 1u;
++    }
++    for (u32 i = 0; i < count; ++i) {
++        const Line* l = &lines[i];
++        if (line_starts(l, "void func_") && l->text[l->size - 1u] == '{') {
++            u32 end = i + 1u;
++            while (end < count && !(lines[end].indent == 0 && line_is(&lines[end], "}")))
++                ++end;
++            if (end < count && rewrite_function(&lines[i], end - i + 1u, &out, report)) {
++                i = end;
++                continue;
++            }
++        }
++        for (u32 n = 0; n < l->indent; ++n)
++            put(&out, " ");
++        put_n(&out, l->text, l->size);
++        put(&out, "\n");
++        if (line_starts(l, "#include \"../"))
++            put(&out, "#include \"core/cpu_locals.h\"\n");
++    }
++    free(lines);
++    if (out.failed) {
++        free(out.data);
++        return NULL;
++    }
++    *out_size = out.size;
++    return out.data;
++}
++
++// -------------------------------------------------------------------- files
++
++typedef struct {
++    char path[1024];
++} LocalsJob;
++
++static char* read_text(const char* path, size_t* size) {
++    FILE* file = fopen(path, "rb");
++    char* text = NULL;
++    if (file && fseek(file, 0, SEEK_END) == 0) {
++        const long length = ftell(file);
++        if (length >= 0 && (text = (char*)malloc((size_t)length + 1u)) != NULL) {
++            rewind(file);
++            *size = fread(text, 1, (size_t)length, file);
++            text[*size] = '\0';
++        }
++    }
++    if (file)
++        fclose(file);
++    return text;
++}
++
++// The comment with the instruction at `address`, without the address.
++static const char* instruction_at(const char* text, u32 address) {
++    char head[32];
++    snprintf(head, sizeof(head), "// %08X: ", address);
++    const char* p = strstr(text, head);
++    return p ? p + strlen(head) : NULL;
++}
++
++// "lis rN, high" and "ori rN, rN, low" in a row.
++static bool constant_pair(const char* text, u32 address, u32 reg, u32* value) {
++    const char* high = instruction_at(text, address);
++    const char* low = instruction_at(text, address + 4u);
++    char a[32], b[32];
++    snprintf(a, sizeof(a), "lis     r%u, ", reg);
++    snprintf(b, sizeof(b), "ori     r%u, r%u, 0x", reg, reg);
++    if (!high || !low || !starts(high, a) || !starts(low, b))
++        return false;
++    *value = ((u32)atoi(high + strlen(a)) << 16) | (u32)strtoul(low + strlen(b), NULL, 16);
++    return true;
++}
++
++// Whether `text` has at `address` the 18 accesses and the return.
++static bool saves_registers(const char* text, u32 address, const char* name) {
++    for (u32 n = 14; n < 32u; ++n) {
++        char expected[48];
++        const char* p = instruction_at(text, address + (n - 14u) * 4u);
++        snprintf(expected, sizeof(expected), "%s     r%u, %d(r11)", name, n,
++                 ((int)n - 32) * 4);
++        if (!p || !starts(p, expected))
++            return false;
++    }
++    const char* p = instruction_at(text, address + 72u);
++    return p && starts(p, "blr");
++}
++
++static void find_facts(const LocalsJob* list, u32 count) {
++    memset(&g_facts, 0, sizeof(g_facts));
++    u32 sets = 0, r2 = 0, r13 = 0;
++    for (u32 i = 0; i < count; ++i) {
++        size_t size = 0;
++        char* text = read_text(list[i].path, &size);
++        if (!text)
++            continue;
++        for (const char* p = text; (p = strstr(p, ": lis     r13, ")) != NULL; ++p) {
++            const u32 address = p - text >= 8 ? (u32)strtoul(p - 8, NULL, 16) : 0;
++            ++sets;
++            if (!constant_pair(text, address, 13, &r13) ||
++                !constant_pair(text, address - 8u, 2, &r2))
++                r13 = r2 = 0;
++        }
++        for (int restore = 0; restore < 2; ++restore) {
++            const char* name = restore ? "lwz" : "stw";
++            char first[48];
++            snprintf(first, sizeof(first), ": %s     r14, -72(r11)", name);
++            const char* p = strstr(text, first);
++            if (p && p - text >= 8) {
++                const u32 address = (u32)strtoul(p - 8, NULL, 16);
++                if (saves_registers(text, address, name))
++                    *(restore ? &g_facts.restore_gprs : &g_facts.save_gprs) = address;
++            }
++        }
++        free(text);
++    }
++    if (sets == 1u) {
++        g_facts.constant[2] = r2;
++        g_facts.constant[13] = r13;
++    }
++    for (u32 n = 14; n < 32u; ++n) {
++        SavedRegister* s = &g_saved[n];
++        snprintf(s->address, sizeof(s->address),
++                 "u32 ea = ctx->gpr[11] + (u32)(s32)(%d); /* stack */", ((int)n - 32) * 4);
++        snprintf(s->access[0], sizeof(s->access[0]), "mem_write32(ctx, ea, ctx->gpr[%u]);", n);
++        snprintf(s->access[1], sizeof(s->access[1]), "ctx->gpr[%u] = mem_read32(ctx, ea);", n);
++    }
++}
++
++static int run_job(const void* data, void* user) {
++    const LocalsJob* job = (const LocalsJob*)data;
++    CLocalsReport* totals = (CLocalsReport*)user;
++    char* result = NULL;
++    size_t size = 0, result_size = 0;
++    int ok = 0;
++    char* text = read_text(job->path, &size);
++    FILE* file;
++    if (text && strstr(text, "core/cpu_locals.h")) {
++        free(text);
++        return 1;  // Already done.
++    }
++    if (text)
++        result = c_locals_rewrite(text, size, &result_size, totals);
++    if (result && (file = fopen(job->path, "wb")) != NULL) {
++        ok = fwrite(result, 1, result_size, file) == result_size;
++        ok = fclose(file) == 0 && ok;
++    }
++    if (!ok)
++        fprintf(stderr, "error: cannot rewrite %s\n", job->path);
++    free(text);
++    free(result);
++    return ok;
++}
++
++int c_locals_run(const char* generated_dir, u32 jobs) {
++    LocalsJob* list = NULL;
++    u32 count = 0, capacity = 0;
++    char path[1024];
++    snprintf(path, sizeof(path), "%s/chunks", generated_dir);
++#ifdef _WIN32
++    char pattern[1040];
++    struct _finddata_t entry;
++    snprintf(pattern, sizeof(pattern), "%s/*.c", path);
++    const intptr_t search = _findfirst(pattern, &entry);
++    for (bool more = search != -1; more; more = _findnext(search, &entry) == 0) {
++        const char* name = entry.name;
++#else
++    DIR* search = opendir(path);
++    struct dirent* entry;
++    while (search && (entry = readdir(search)) != NULL) {
++        const char* name = entry->d_name;
++        const size_t length = strlen(name);
++        if (length < 2 || strcmp(name + length - 2, ".c") != 0)
++            continue;
++#endif
++        if (count == capacity) {
++            capacity = capacity ? capacity * 2u : 256u;
++            LocalsJob* grown = (LocalsJob*)realloc(list, capacity * sizeof(*list));
++            if (!grown) {
++                free(list);
++                return 1;
++            }
++            list = grown;
++        }
++        if (snprintf(list[count].path, sizeof(list[count].path), "%s/%s", path, name) >=
++            (int)sizeof(list[count].path))
++            continue;
++        ++count;
++    }
++#ifdef _WIN32
++    if (search != -1)
++        _findclose(search);
++#else
++    if (search)
++        closedir(search);
++#endif
++    if (!count) {
++        fprintf(stderr, "error: no chunks in %s\n", path);
++        free(list);
++        return 1;
++    }
++    find_facts(list, count);
++    CLocalsReport report = {0};
++    const int ok = run_parallel_jobs(list, sizeof(*list), count, jobs, run_job, &report);
++    free(list);
++    if (jobs <= 1u)
++        printf("registers in locals: %u functions, %u instructions, %u left as they were\n",
++               report.functions, report.units, report.barriers);
++    else
++        printf("registers in locals: %u chunks\n", count);
++    printf("r2 %08X, r13 %08X, saved registers %08X %08X\n", g_facts.constant[2],
++           g_facts.constant[13], g_facts.save_gprs, g_facts.restore_gprs);
++    return ok ? 0 : 1;
++}
+diff --git a/src/backend/c_locals.h b/src/backend/c_locals.h
+new file mode 100644
+index 0000000..848a131
+--- /dev/null
++++ b/src/backend/c_locals.h
+@@ -0,0 +1,34 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#ifndef DOLRECOMP_C_LOCALS_H
++#define DOLRECOMP_C_LOCALS_H
++
++#include "common/types.h"
++
++#include <stddef.h>
++
++// Second pass over the C backend's function partition (`dolrecomp --locals DIR`).
++//
++// The emitter keeps every guest register in CPUState, so each instruction loads
++// its operands from memory and stores its result. This rewrites the chunks so
++// that registers live in C locals, which the compiler can place in host
++// registers, and CPUState is only written where someone else can look at it:
++// calls, returns, and anything this pass does not understand.
++//
++// It works on the text so that hand-made changes to the chunks take part too.
++// Whatever it does not recognize is left as it was, between a store of the
++// registers that changed and a load of the ones needed afterwards.
++
++// Rewrites one chunk. Returns malloc'd text, or NULL. `report` may be NULL.
++typedef struct {
++    u32 functions;
++    u32 units;
++    u32 barriers;
++} CLocalsReport;
++char* c_locals_rewrite(const char* text, size_t size, size_t* out_size,
++                       CLocalsReport* report);
++
++// Rewrites every chunk in DIR/chunks. Returns a process exit code.
++int c_locals_run(const char* generated_dir, u32 jobs);
++
++#endif
+diff --git a/src/backend/c_partition.c b/src/backend/c_partition.c
+new file mode 100644
+index 0000000..8531df6
+--- /dev/null
++++ b/src/backend/c_partition.c
+@@ -0,0 +1,302 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#include "backend/c_partition.h"
++#include "backend/c_cfg.h"
++#include "frontend/decoder.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++enum {
++    MARK_CALLED = 1,
++    MARK_REFERENCED = 2,
++    MARK_START = 4,
++    MARK_ENTRY = 8,
++};
++
++#define MAX_SECTIONS 16u
++#define MAX_YIELDS 16u
++#define MAX_FUNCTION_INSTRUCTIONS 4096u
++
++typedef struct {
++    u32 address;
++    u32 count;
++    u8* marks;
++} PartitionSection;
++
++static PartitionSection g_sections[MAX_SECTIONS];
++static u32 g_section_count;
++static u32 g_yields[MAX_YIELDS];
++static u32 g_yield_count;
++
++static u32 be32(const u8* p) {
++    return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3];
++}
++
++bool c_partition_requested(void) {
++    const char* mode = getenv("DOLRECOMP_C_PARTITION");
++    return mode && strcmp(mode, "functions") == 0;
++}
++
++static u8* marks_at(u32 address) {
++    if (address & 3u)
++        return NULL;
++    for (u32 s = 0; s < g_section_count; ++s) {
++        u32 index = (address - g_sections[s].address) / 4u;
++        if (address >= g_sections[s].address && index < g_sections[s].count)
++            return &g_sections[s].marks[index];
++    }
++    return NULL;
++}
++
++static void mark(u32 address, u8 bits) {
++    u8* m = marks_at(address);
++    if (m)
++        *m |= bits;
++}
++
++bool c_partition_active(void) { return g_section_count != 0; }
++
++bool c_partition_is_start(u32 address) {
++    const u8* m = marks_at(address);
++    return m && (*m & MARK_START);
++}
++
++bool c_partition_is_entry(u32 address) {
++    const u8* m = marks_at(address);
++    return m && (*m & (MARK_START | MARK_ENTRY));
++}
++
++bool c_partition_is_yield(u32 address) {
++    for (u32 i = 0; i < g_yield_count; ++i)
++        if (g_yields[i] == address)
++            return true;
++    return false;
++}
++
++u32 c_partition_function_start(u32 address) {
++    const u8* m = marks_at(address);
++    if (!m)
++        return 0;
++    // The first instruction of every section is a start, so this stops there.
++    while (!(*m & MARK_START)) {
++        --m;
++        address -= 4u;
++    }
++    return address;
++}
++
++void c_partition_destroy(void) {
++    for (u32 s = 0; s < g_section_count; ++s)
++        free(g_sections[s].marks);
++    memset(g_sections, 0, sizeof(g_sections));
++    g_section_count = 0;
++    g_yield_count = 0;
++}
++
++static void parse_yields(void) {
++    const char* text = getenv("DOLRECOMP_YIELD_PCS");
++    while (text && *text && g_yield_count < MAX_YIELDS) {
++        char* end = NULL;
++        u32 value = (u32)strtoul(text, &end, 16);
++        if (end == text)
++            break;
++        g_yields[g_yield_count++] = value;
++        text = *end == ',' ? end + 1 : end;
++    }
++}
++
++static bool never_falls_through(const PPCInst* inst) {
++    if (inst->embedded_data)
++        return true;
++    switch (inst->op) {
++    case PPC_OP_B:
++        return !inst->lk;
++    case PPC_OP_BCLR:
++    case PPC_OP_BCCTR:
++        return !inst->lk && (inst->bo & 0x14u) == 0x14u;
++    case PPC_OP_RFI:
++        return true;
++    default:
++        return false;
++    }
++}
++
++// Addresses built with lis + addi/ori: function pointers and jump tables.
++static void mark_constructed_addresses(const PPCInst* insts, u32 count) {
++    for (u32 i = 0; i < count; ++i) {
++        if (insts[i].op != PPC_OP_ADDIS || insts[i].rA != 0)
++            continue;
++        const u8 reg = insts[i].rD;
++        const u32 high = (u32)(s32)insts[i].simm << 16;
++        for (u32 j = i + 1u; j < count && j < i + 24u; ++j) {
++            const PPCInst* inst = &insts[j];
++            if (inst->op == PPC_OP_ADDI && inst->rA == reg)
++                mark(high + (u32)(s32)inst->simm, MARK_REFERENCED);
++            else if (inst->op == PPC_OP_ORI && inst->rS == reg)
++                mark(high | inst->uimm, MARK_REFERENCED);
++            if (inst->op == PPC_OP_ADDIS && inst->rD == reg)
++                break;
++        }
++    }
++}
++
++// Code after a return or a jump that no branch reaches is entered through a
++// pointer this scan did not find.
++static void mark_unreachable_code(PartitionSection* section, const PPCInst* insts) {
++    const u32 end = section->address + section->count * 4u;
++    u8* reached = (u8*)calloc(section->count ? section->count : 1u, 1);
++    if (!reached)
++        return;
++    for (u32 i = 0; i < section->count; ++i) {
++        const PPCInst* inst = &insts[i];
++        if (!inst->embedded_data && (inst->op == PPC_OP_B || inst->op == PPC_OP_BC) &&
++            inst->branch_target >= section->address && inst->branch_target < end)
++            reached[(inst->branch_target - section->address) / 4u] = 1;
++    }
++    for (u32 i = 1; i < section->count; ++i) {
++        if (!insts[i].embedded_data && insts[i].raw != 0x60000000u && !reached[i] &&
++            (never_falls_through(&insts[i - 1u]) || insts[i - 1u].raw == 0x60000000u))
++            section->marks[i] |= MARK_REFERENCED;
++    }
++    free(reached);
++}
++
++static bool mark_section(PartitionSection* section, const PPCInst* insts) {
++    const u32 count = section->count;
++    const u32 end = section->address + count * 4u;
++    // crossed[i] > 0: a branch of the surrounding code jumps over the point
++    // just before instruction i, so i cannot begin a new function.
++    s32* crossed = (s32*)calloc((size_t)count + 2u, sizeof(*crossed));
++    if (!crossed)
++        return false;
++
++    for (u32 i = 0; i < count; ++i) {
++        const PPCInst* inst = &insts[i];
++        if (inst->embedded_data || inst->lk ||
++            (inst->op != PPC_OP_B && inst->op != PPC_OP_BC) ||
++            inst->branch_target < section->address || inst->branch_target >= end)
++            continue;
++        const u32 target = (inst->branch_target - section->address) / 4u;
++        const u32 low = target < i ? target : i;
++        const u32 high = target < i ? i : target;
++        if (high - low > MAX_FUNCTION_INSTRUCTIONS)
++            continue;
++        // `b` to a known function is a tail call.
++        if (inst->op == PPC_OP_B && (section->marks[target] & MARK_CALLED))
++            continue;
++        crossed[low + 1u] += 1;
++        crossed[high + 1u] -= 1;
++    }
++
++    s32 depth = 0;
++    u32 length = 0;
++    for (u32 i = 0; i < count; ++i, ++length) {
++        depth += crossed[i];
++        const bool candidate = (section->marks[i] & (MARK_CALLED | MARK_REFERENCED)) != 0;
++        const bool separated = i == 0 || never_falls_through(&insts[i - 1u]) ||
++                               insts[i - 1u].raw == 0x60000000u;
++        if (i == 0 || length >= MAX_FUNCTION_INSTRUCTIONS ||
++            (candidate && separated && depth == 0)) {
++            section->marks[i] |= MARK_START;
++            length = 0;
++        }
++    }
++    free(crossed);
++    return true;
++}
++
++static void mark_entries(PartitionSection* section, const PPCInst* insts) {
++    for (u32 i = 0; i < section->count; ++i) {
++        const PPCInst* inst = &insts[i];
++        if (section->marks[i] & (MARK_CALLED | MARK_REFERENCED))
++            section->marks[i] |= MARK_ENTRY;
++        if (inst->embedded_data)
++            continue;
++        const u32 next = inst->address + 4u;
++        // Execution resumes after anything that hands control to the runtime.
++        if (inst->lk || c_instruction_leaves(inst))
++            mark(next, MARK_ENTRY);
++        if (inst->op == PPC_OP_B || inst->op == PPC_OP_BC) {
++            const u32 target = inst->branch_target;
++            // Backward branches can stop at the cycle budget; the others leave
++            // the C function.
++            if (target <= inst->address ||
++                c_partition_function_start(target) !=
++                    c_partition_function_start(inst->address) ||
++                c_partition_is_yield(target))
++                mark(target, MARK_ENTRY);
++        }
++    }
++}
++
++bool c_partition_build(const LoadedCodeSection* sections, u32 section_count,
++                       const CPartitionData* data, u32 data_count,
++                       u32 entry_point) {
++    PPCInst* decoded[MAX_SECTIONS] = {0};
++    bool ok = true;
++    c_partition_destroy();
++    if (section_count == 0 || section_count > MAX_SECTIONS)
++        return false;
++
++    for (u32 s = 0; s < section_count && ok; ++s) {
++        const u32 count = sections[s].size / 4u;
++        g_sections[s].address = sections[s].address;
++        g_sections[s].count = count;
++        g_sections[s].marks = (u8*)calloc(count ? count : 1u, 1);
++        decoded[s] = (PPCInst*)malloc((count ? count : 1u) * sizeof(PPCInst));
++        g_section_count = s + 1u;
++        ok = g_sections[s].marks && decoded[s];
++        for (u32 i = 0; ok && i < count; ++i) {
++            const u32 raw = be32(sections[s].data + i * 4u);
++            decoded[s][i] = ppc_decode(raw, sections[s].address + i * 4u);
++            decoded[s][i].embedded_data =
++                decoded[s][i].op == PPC_OP_UNKNOWN &&
++                embedded_data_word(sections[s].embedded_data_mode, raw);
++        }
++    }
++
++    if (ok) {
++        parse_yields();
++        mark(entry_point, MARK_CALLED);
++        for (u32 s = 0; s < section_count; ++s) {
++            for (u32 i = 0; i < g_sections[s].count; ++i) {
++                const PPCInst* inst = &decoded[s][i];
++                if (inst->embedded_data)
++                    mark(inst->raw, MARK_REFERENCED);
++                else if ((inst->op == PPC_OP_B || inst->op == PPC_OP_BC) && inst->lk)
++                    mark(inst->branch_target, MARK_CALLED);
++            }
++            mark_constructed_addresses(decoded[s], g_sections[s].count);
++        }
++        for (u32 d = 0; d < data_count; ++d)
++            for (u32 offset = 0; offset + 4u <= data[d].size; offset += 4u)
++                mark(be32(data[d].data + offset), MARK_REFERENCED);
++        for (u32 s = 0; s < section_count; ++s)
++            mark_unreachable_code(&g_sections[s], decoded[s]);
++        for (u32 s = 0; s < section_count && ok; ++s)
++            ok = mark_section(&g_sections[s], decoded[s]);
++        for (u32 s = 0; s < section_count && ok; ++s)
++            mark_entries(&g_sections[s], decoded[s]);
++    }
++
++    if (ok) {
++        u32 starts = 0, entries = 0, total = 0;
++        for (u32 s = 0; s < g_section_count; ++s) {
++            total += g_sections[s].count;
++            for (u32 i = 0; i < g_sections[s].count; ++i) {
++                starts += (g_sections[s].marks[i] & MARK_START) != 0;
++                entries += (g_sections[s].marks[i] & (MARK_START | MARK_ENTRY)) != 0;
++            }
++        }
++        printf("function partition: %u functions, %u entry points, %u instructions\n",
++               starts, entries, total);
++    } else {
++        fprintf(stderr, "error: out of memory while partitioning functions\n");
++        c_partition_destroy();
++    }
++    for (u32 s = 0; s < section_count; ++s)
++        free(decoded[s]);
++    return ok;
++}
+diff --git a/src/backend/c_partition.h b/src/backend/c_partition.h
+new file mode 100644
+index 0000000..48916ff
+--- /dev/null
++++ b/src/backend/c_partition.h
+@@ -0,0 +1,45 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++#ifndef DOLRECOMP_C_PARTITION_H
++#define DOLRECOMP_C_PARTITION_H
++
++#include "analysis/code_section.h"
++#include "common/types.h"
++
++// Function-granular partition for the C backend (DOLRECOMP_C_PARTITION=functions).
++//
++// By default the C backend cuts the text into fixed-size chunks and makes every
++// instruction an entry point. This mode emits one C function per guest function
++// and accepts only the entry points that execution can really resume at, so the
++// compiler can optimize across instructions and guest calls become C calls.
++//
++// Splitting never affects correctness: a cut in the middle of a guest function
++// falls through with a tail call, and a pc that is not an entry point makes the
++// generated function return untouched so that the runtime interprets one
++// instruction and tries again.
++
++typedef struct {
++    const u8* data;
++    u32 address;
++    u32 size;
++} CPartitionData;
++
++bool c_partition_requested(void);
++
++// `data` holds the non-executable sections, scanned for code pointers.
++bool c_partition_build(const LoadedCodeSection* sections, u32 section_count,
++                       const CPartitionData* data, u32 data_count,
++                       u32 entry_point);
++void c_partition_destroy(void);
++
++// True between build and destroy.
++bool c_partition_active(void);
++bool c_partition_is_start(u32 address);
++bool c_partition_is_entry(u32 address);
++// Leave to the runtime every time this address is branched to (idle loops the
++// runtime knows how to skip). Set with DOLRECOMP_YIELD_PCS=hex[,hex...].
++bool c_partition_is_yield(u32 address);
++// Start of the C function that covers `address`, or 0.
++u32 c_partition_function_start(u32 address);
++
++#endif
+diff --git a/src/backend/codegen.c b/src/backend/codegen.c
+index 39ed6a2..0b65dde 100644
+--- a/src/backend/codegen.c
++++ b/src/backend/codegen.c
+@@ -1,4 +1,5 @@
+ #include "backend/codegen.h"
++#include "backend/c_partition.h"
+ #include "backend/emitter.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -33,11 +34,24 @@ int emit_chunk_file(const ChunkJob* job) {
+     }
+ 
+     fprintf(chunk, "// DolRecomp output\n");
++    if (c_partition_active())
++        fprintf(chunk, "#define DOLRECOMP_CHUNK_UNIT 1\n#define PPC_CIA cia\n");
+     fprintf(chunk, "#include \"../%s\"\n\n", job->include_name);
+-    if (!emit_function(chunk, job->insts, job->count, job->func_addr)) {
+-        fclose(chunk);
+-        remove(job->path);
+-        return 0;
++    for (u32 first = 0; first < job->count;) {
++        u32 count = job->count - first;
++        if (c_partition_active()) {
++            count = 1;
++            while (first + count < job->count &&
++                   !c_partition_is_start(job->func_addr + (first + count) * 4u))
++                count++;
++        }
++        if (!emit_function(chunk, job->insts + first, count,
++                           job->func_addr + first * 4u)) {
++            fclose(chunk);
++            remove(job->path);
++            return 0;
++        }
++        first += count;
+     }
+ 
+     if (fclose(chunk) != 0) {
+diff --git a/src/backend/dispatch.c b/src/backend/dispatch.c
+index 14c7045..78aebbc 100644
+--- a/src/backend/dispatch.c
++++ b/src/backend/dispatch.c
+@@ -1,4 +1,5 @@
+ #include "backend/dispatch.h"
++#include "backend/c_partition.h"
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -316,8 +317,76 @@ void emit_function_lookup(FILE* out, const FunctionList* funcs,
+     fprintf(out, "}\n");
+ }
+ 
++// Lookup for one range per guest function: a table with the function that covers
++// each 64-byte granule, and a short walk from there.
++static void emit_function_partition_lookup(FILE* out, const FunctionList* funcs) {
++    const u32 base = funcs->ranges[0].start & ~63u;
++    const u32 limit = funcs->ranges[funcs->count - 1u].end;
++    const u32 granules = ((limit - base) >> 6) + 1u;
++
++    fprintf(out, "\nstatic const u32 dolrecomp_function_start[] = {\n");
++    for (u32 i = 0; i < funcs->count; ++i)
++        fprintf(out, "0x%08Xu,\n", funcs->ranges[i].start);
++    fprintf(out, "0xFFFFFFFFu};\n");
++    fprintf(out, "\nstatic const DolRecompFunction dolrecomp_functions[] = {\n");
++    for (u32 i = 0; i < funcs->count; ++i)
++        fprintf(out, "func_%08X,\n", funcs->ranges[i].start);
++    fprintf(out, "};\n");
++    fprintf(out, "\nstatic const u32 dolrecomp_granules[] = {\n");
++    for (u32 granule = 0, index = 0; granule < granules; ++granule) {
++        const u32 address = base + (granule << 6);
++        while (index + 1u < funcs->count && funcs->ranges[index + 1u].start <= address)
++            index++;
++        fprintf(out, "%uu,\n", index);
++    }
++    fprintf(out, "};\n");
++
++    fprintf(out, "\nstatic inline DolRecompFunction dolrecomp_find_original(u32 address) {\n");
++    fprintf(out, "    u32 index;\n");
++    fprintf(out, "    if ((address & 3u) != 0u) return NULL;\n");
++    for (u32 first = 0; first < funcs->count;) {
++        u32 last = first;
++        while (last + 1u < funcs->count &&
++               funcs->ranges[last].end == funcs->ranges[last + 1u].start)
++            last++;
++        // gen_module_tables.py reads the code ranges from these guards.
++        fprintf(out, "    if (address >= 0x%08Xu && address < 0x%08Xu) goto found;\n",
++                funcs->ranges[first].start, funcs->ranges[last].end);
++        first = last + 1u;
++    }
++    fprintf(out, "    return NULL;\nfound:\n");
++    fprintf(out, "    index = dolrecomp_granules[(address - 0x%08Xu) >> 6];\n", base);
++    fprintf(out, "    while (dolrecomp_function_start[index + 1u] <= address) index++;\n");
++    fprintf(out, "    return dolrecomp_functions[index];\n}\n");
++}
++
++void emit_indirect_unit(FILE* out, const char* include_name) {
++    fprintf(out,
++            "// DolRecomp output\n"
++            "#include \"../%s\"\n\n"
++            "// Calls the function that covers ctx->pc. Outside the module it returns\n"
++            "// with ctx->pc untouched and the runtime takes over.\n"
++            "void dolrecomp_indirect(CPUState* ctx) {\n"
++            "    // Most calls go to a few functions.\n"
++            "    static struct { u32 address; DolRecompFunction fn; } recent[1024];\n"
++            "    const u32 pc = ctx->pc;\n"
++            "    const u32 slot = ((pc >> 2) ^ (pc >> 12)) & 1023u;\n"
++            "    DolRecompFunction fn = recent[slot].fn;\n"
++            "    if (recent[slot].address != pc) {\n"
++            "        fn = dolrecomp_find_original(pc);\n"
++            "        if (!fn) return;\n"
++            "        recent[slot].address = pc;\n"
++            "        recent[slot].fn = fn;\n"
++            "    }\n"
++            "    DOLRECOMP_TAIL_CALL(fn);\n"
++            "}\n",
++            include_name);
++}
++
+ void emit_dispatch_helpers(FILE* out, const FunctionList* funcs, u32 entry_point) {
+     fprintf(out, "\n#define DOLRECOMP_ENTRY_POINT 0x%08Xu\n", entry_point);
++    if (c_partition_active())
++        fprintf(out, "\n#ifndef DOLRECOMP_CHUNK_UNIT\n");
+     fprintf(out, "\ntypedef void (*DolRecompFunction)(CPUState* ctx);\n");
+     fprintf(out, "\n#if defined(__GNUC__) || defined(__clang__)\n");
+     fprintf(out, "#define DOLRECOMP_UNUSED __attribute__((unused))\n");
+@@ -333,7 +402,9 @@ void emit_dispatch_helpers(FILE* out, const FunctionList* funcs, u32 entry_point
+     fprintf(out, "    return 0;\n");
+     fprintf(out, "}\n");
+     fprintf(out, "#endif\n");
+-    if (dispatch_lookup_mode() != DISPATCH_LOOKUP_INDEXED ||
++    if (c_partition_active() && funcs->count)
++        emit_function_partition_lookup(out, funcs);
++    else if (dispatch_lookup_mode() != DISPATCH_LOOKUP_INDEXED ||
+         !emit_lookup_indexed(out, funcs))
+         emit_function_lookup(out, funcs, "");
+     fprintf(out, "\nstatic inline int dolrecomp_call_original(CPUState* ctx, u32 address) {\n");
+@@ -374,4 +445,6 @@ void emit_dispatch_helpers(FILE* out, const FunctionList* funcs, u32 entry_point
+     fprintf(out, "    return 1;\n");
+     fprintf(out, "}\n");
+     fprintf(out, "\n#undef DOLRECOMP_UNUSED\n");
++    if (c_partition_active())
++        fprintf(out, "\n#endif /* DOLRECOMP_CHUNK_UNIT */\n");
+ }
+diff --git a/src/backend/dispatch.h b/src/backend/dispatch.h
+index db4cbf4..941fd6d 100644
+--- a/src/backend/dispatch.h
++++ b/src/backend/dispatch.h
+@@ -20,6 +20,8 @@ void function_list_free(FunctionList* list);
+ int function_list_add(FunctionList* list, u32 start, u32 end);
+ void emit_function_lookup(FILE* out, const FunctionList* funcs,
+                           const char* symbol_suffix);
++// Body of the C file with the indirect call helper of a function partition.
++void emit_indirect_unit(FILE* out, const char* include_name);
+ void emit_dispatch_helpers(FILE* out, const FunctionList* funcs, u32 entry_point);
+ 
+ #endif
+diff --git a/src/backend/emitter.c b/src/backend/emitter.c
+index 45c3286..20ae3dd 100644
+--- a/src/backend/emitter.c
++++ b/src/backend/emitter.c
+@@ -3,6 +3,16 @@
+ 
+ #include "emitter.h"
+ #include "backend/c_cfg.h"
++#include "backend/c_partition.h"
++
++#if defined(_MSC_VER)
++#define EMITTER_THREAD_LOCAL __declspec(thread)
++#else
++#define EMITTER_THREAD_LOCAL _Thread_local
++#endif
++
++// Function partition only: the current basic block already checked MSR.FP.
++static EMITTER_THREAD_LOCAL bool g_block_checked_fp;
+ 
+ static u32 cr_field_shift(u8 crf) {
+     return 4u * (7u - (u32)crf);
+@@ -74,17 +84,17 @@ static void emit_ps_merge(FILE* out, const PPCInst* inst,
+     const char* b_bank = use_b_ps1 ? "ps1" : "fpr";
+ 
+     fprintf(out, "    {\n");
+-    fprintf(out, "        f64 ps0 = ctx->%s[%u];\n",
+-            a_bank, inst->rA);
+-    fprintf(out, "        f64 ps1 = ctx->%s[%u];\n",
+-            b_bank, inst->rB);
+-    fprintf(out, "        ctx->fpr[%u] = ps0;\n", inst->rD);
+-    fprintf(out, "        ctx->ps1[%u] = ps1;\n", inst->rD);
++    fprintf(out, "        f64 ps0 = ctx->ps[%u].%s;\n",
++            inst->rA, a_bank);
++    fprintf(out, "        f64 ps1 = ctx->ps[%u].%s;\n",
++            inst->rB, b_bank);
++    fprintf(out, "        ctx->ps[%u].fpr = ps0;\n", inst->rD);
++    fprintf(out, "        ctx->ps[%u].ps1 = ps1;\n", inst->rD);
+     fprintf(out, "    }\n");
+ }
+ 
+ static void emit_fcompare(FILE* out, const PPCInst* inst) {
+-    fprintf(out, "    ppc_fcmp(ctx, %u, ctx->fpr[%u], ctx->fpr[%u], %s);\n",
++    fprintf(out, "    ppc_fcmp(ctx, %u, ctx->ps[%u].fpr, ctx->ps[%u].fpr, %s);\n",
+             inst->crfD, inst->rA, inst->rB,
+             inst->op == PPC_OP_FCMPO ? "true" : "false");
+ }
+@@ -167,10 +177,10 @@ static void emit_fload(FILE* out, const PPCInst* inst, bool single,
+     fprintf(out, ";\n");
+     if (single) {
+         fprintf(out, "        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));\n");
+-        fprintf(out, "        ctx->fpr[%u] = value;\n", inst->rD);
+-        fprintf(out, "        ctx->ps1[%u] = value;\n", inst->rD);
++        fprintf(out, "        ctx->ps[%u].fpr = value;\n", inst->rD);
++        fprintf(out, "        ctx->ps[%u].ps1 = value;\n", inst->rD);
+     } else {
+-        fprintf(out, "        ctx->fpr[%u] = dolrecomp_f64_from_bits(mem_read64(ctx, ea));\n",
++        fprintf(out, "        ctx->ps[%u].fpr = dolrecomp_f64_from_bits(mem_read64(ctx, ea));\n",
+                 inst->rD);
+     }
+     if (update) {
+@@ -187,10 +197,10 @@ static void emit_floadx(FILE* out, const PPCInst* inst, bool single,
+     fprintf(out, ";\n");
+     if (single) {
+         fprintf(out, "        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));\n");
+-        fprintf(out, "        ctx->fpr[%u] = value;\n", inst->rD);
+-        fprintf(out, "        ctx->ps1[%u] = value;\n", inst->rD);
++        fprintf(out, "        ctx->ps[%u].fpr = value;\n", inst->rD);
++        fprintf(out, "        ctx->ps[%u].ps1 = value;\n", inst->rD);
+     } else {
+-        fprintf(out, "        ctx->fpr[%u] = dolrecomp_f64_from_bits(mem_read64(ctx, ea));\n",
++        fprintf(out, "        ctx->ps[%u].fpr = dolrecomp_f64_from_bits(mem_read64(ctx, ea));\n",
+                 inst->rD);
+     }
+     if (update) {
+@@ -206,10 +216,10 @@ static void emit_fstore(FILE* out, const PPCInst* inst, bool single,
+     emit_dform_ea(out, inst->rA, inst->simm, update);
+     fprintf(out, ";\n");
+     if (single) {
+-        fprintf(out, "        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->fpr[%u]));\n",
++        fprintf(out, "        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[%u].fpr));\n",
+                 inst->rS);
+     } else {
+-        fprintf(out, "        mem_write64(ctx, ea, dolrecomp_f64_to_bits(ctx->fpr[%u]));\n",
++        fprintf(out, "        mem_write64(ctx, ea, dolrecomp_f64_to_bits(ctx->ps[%u].fpr));\n",
+                 inst->rS);
+     }
+     if (update) {
+@@ -225,10 +235,10 @@ static void emit_fstorex(FILE* out, const PPCInst* inst, bool single,
+     emit_xform_ea(out, inst->rA, inst->rB, update);
+     fprintf(out, ";\n");
+     if (single) {
+-        fprintf(out, "        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->fpr[%u]));\n",
++        fprintf(out, "        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[%u].fpr));\n",
+                 inst->rS);
+     } else {
+-        fprintf(out, "        mem_write64(ctx, ea, dolrecomp_f64_to_bits(ctx->fpr[%u]));\n",
++        fprintf(out, "        mem_write64(ctx, ea, dolrecomp_f64_to_bits(ctx->ps[%u].fpr));\n",
+                 inst->rS);
+     }
+     if (update) {
+@@ -283,6 +293,11 @@ static void emit_dcbz(FILE* out, const PPCInst* inst) {
+     emit_xform_ea(out, inst->rA, inst->rB, false);
+     fprintf(out, ";\n");
+     fprintf(out, "        ea &= ~31u;\n");
++    if (c_partition_active()) {
++        fprintf(out, "#if defined(PPC_FLAT_MEMORY)\n");
++        fprintf(out, "        if (ppc_flat_is_ram(ea)) memset(ppc_flat_pointer(ctx, ea), 0, 32); else\n");
++        fprintf(out, "#endif\n");
++    }
+     fprintf(out, "        for (u32 i = 0; i < 32; i += 4) mem_write32(ctx, ea + i, 0);\n");
+     fprintf(out, "    }\n");
+ }
+@@ -375,11 +390,94 @@ static bool emit_cross_chunk_call(FILE* out, const PPCInst* inst,
+     return true;
+ }
+ 
++// Function partition: a guest call is a C call. The callee returns with
++// ctx->pc at the continuation, or anywhere else if only the runtime knows how
++// to go on (exception, context switch, exhausted cycle budget).
++static void emit_partition_call(FILE* out, u32 callee, u32 continuation,
++                                u32 func_start, u32 func_end) {
++    fprintf(out, "            if (dolrecomp_partition_may_continue(ctx)) {\n");
++    if (callee)
++        fprintf(out, "                func_%08X(ctx);\n", callee);
++    else
++        fprintf(out, "                dolrecomp_indirect(ctx);\n");
++    if (branch_target_is_local(func_start, func_end, continuation) &&
++        c_partition_is_entry(continuation)) {
++        fprintf(out, "                if (ctx->pc == 0x%08Xu && ctx->downcount > -(s64)DOLRECOMP_C_LOOP_CYCLE_BUDGET) goto label_%08X;\n",
++                continuation, continuation);
++    }
++    fprintf(out, "            }\n");
++    fprintf(out, "            return;\n");
++}
++
++static void emit_partition_branch(FILE* out, const PPCInst* inst,
++                                  bool local_target, bool direct_backedge,
++                                  u32 func_start, u32 func_end) {
++    const u32 target = inst->branch_target;
++    const u32 callee = c_partition_function_start(target);
++
++    if (inst->lk) {
++        fprintf(out, "            ctx->lr = 0x%08Xu;\n", inst->address + 4u);
++        fprintf(out, "            ctx->pc = 0x%08Xu;\n", target);
++        if (callee && !c_partition_is_yield(target))
++            emit_partition_call(out, callee, inst->address + 4u, func_start, func_end);
++        else
++            fprintf(out, "            return;\n");
++        return;
++    }
++    // Waiting loops go back to the runtime on every turn; reaching one doesn't.
++    if (local_target && !(c_partition_is_yield(target) && target <= inst->address)) {
++        if (target <= inst->address) {
++            if (!direct_backedge) {
++                fprintf(out, "            ctx->pc = 0x%08Xu;\n", target);
++                fprintf(out, "            return;\n");
++                return;
++            }
++            fprintf(out, "            if (ctx->downcount <= -(s64)DOLRECOMP_C_LOOP_CYCLE_BUDGET) {\n");
++            fprintf(out, "                ctx->pc = 0x%08Xu;\n", target);
++            fprintf(out, "                return;\n");
++            fprintf(out, "            }\n");
++        }
++        fprintf(out, "            goto label_%08X;\n", target);
++        return;
++    }
++    fprintf(out, "            ctx->pc = 0x%08Xu;\n", target);
++    if (callee && !c_partition_is_yield(target)) {
++        fprintf(out, "            if (dolrecomp_partition_may_continue(ctx))\n");
++        fprintf(out, "                DOLRECOMP_TAIL_CALL(func_%08X);\n", callee);
++    }
++    fprintf(out, "            return;\n");
++}
++
++static void emit_partition_dynamic_branch(FILE* out, const PPCInst* inst,
++                                          bool is_return, u32 func_start,
++                                          u32 func_end) {
++    fprintf(out, "            ctx->pc = target;\n");
++    if (inst->lk) {
++        fprintf(out, "            ctx->lr = 0x%08Xu;\n", inst->address + 4u);
++        emit_partition_call(out, 0, inst->address + 4u, func_start, func_end);
++        return;
++    }
++    if (!is_return) {
++        // Jump table inside the function, or a tail call through a pointer.
++        fprintf(out, "            if (dolrecomp_partition_may_continue(ctx)) {\n");
++        fprintf(out, "                if (target - 0x%08Xu < 0x%Xu) goto entries_%08X;\n",
++                func_start, func_end - func_start, func_start);
++        fprintf(out, "                DOLRECOMP_TAIL_CALL(dolrecomp_indirect);\n");
++        fprintf(out, "            }\n");
++    }
++    fprintf(out, "            return;\n");
++}
++
+ static void emit_direct_branch(FILE* out, const PPCInst* inst,
+                                bool local_target, bool direct_backedge,
+                                u32 func_start, u32 func_end) {
+     bool local_backward = local_target && inst->branch_target <= inst->address;
+ 
++    if (c_partition_active()) {
++        emit_partition_branch(out, inst, local_target, direct_backedge,
++                              func_start, func_end);
++        return;
++    }
+     if (inst->lk) {
+         fprintf(out, "            ctx->lr = 0x%08Xu;\n", inst->address + 4);
+         if (local_target) {
+@@ -418,11 +516,18 @@ static void emit_direct_branch(FILE* out, const PPCInst* inst,
+ static void emit_dynamic_branch(FILE* out, const PPCInst* inst,
+                                 const char* target_expr,
+                                 bool route_local_returns,
+-                                u32 function_address) {
++                                u32 function_address, u32 function_end) {
+     fprintf(out, "    {\n");
+     fprintf(out, "        u32 target = %s;\n", target_expr);
+     emit_branch_condition(out, inst->bo, inst->bi);
+     fprintf(out, "        if (ctr_ok && cr_ok) {\n");
++    if (c_partition_active()) {
++        emit_partition_dynamic_branch(out, inst, inst->op == PPC_OP_BCLR,
++                                      function_address, function_end);
++        fprintf(out, "        }\n");
++        fprintf(out, "    }\n");
++        return;
++    }
+     if (inst->lk) {
+         fprintf(out, "            ctx->lr = 0x%08Xu;\n", inst->address + 4);
+     }
+@@ -492,9 +597,10 @@ void emit_header_for_cpu(FILE* out, DolRecompCPU cpu) {
+         "#define DOLRECOMP_CPU_HEADER \"cpu/cpu.h\"\n"
+         "#endif\n"
+         "#include DOLRECOMP_CPU_HEADER\n"
++        "%s"
+         "\n"
+         "#ifndef DOLRECOMP_C_LOOP_CYCLE_BUDGET\n"
+-        "#define DOLRECOMP_C_LOOP_CYCLE_BUDGET 256\n"
++        "#define DOLRECOMP_C_LOOP_CYCLE_BUDGET %u\n"
+         "#endif\n"
+         "\n"
+         "/* Cross-chunk calls turn guest recursion into host recursion, and a\n"
+@@ -506,7 +612,7 @@ void emit_header_for_cpu(FILE* out, DolRecompCPU cpu) {
+         "   The counter is plain static, not atomic: the chassis runs the module\n"
+         "   on one CPU thread. */\n"
+         "#ifndef DOLRECOMP_C_MAX_CALL_DEPTH\n"
+-        "#define DOLRECOMP_C_MAX_CALL_DEPTH 24\n"
++        "#define DOLRECOMP_C_MAX_CALL_DEPTH %u\n"
+         "#endif\n"
+         "extern unsigned dolrecomp_call_depth;\n"
+         "static inline int dolrecomp_call_enter(void) {\n"
+@@ -520,6 +626,21 @@ void emit_header_for_cpu(FILE* out, DolRecompCPU cpu) {
+         "        dolrecomp_call_depth--;\n"
+         "}\n"
+         "\n"
++        "/* DOLRECOMP_C_FUNCTION_PARTITION%s: guest calls and tail calls run without going back\n"
++        "   to the runtime while there is cycle budget left and nobody hooks\n"
++        "   guest addresses: hooks need every call to go through the runtime.\n"
++        "   Every call charges cycles, so the budget also bounds host recursion. */\n"
++        "static inline int dolrecomp_partition_may_continue(const CPUState* ctx) {\n"
++        "    return !ctx->host_call &&\n"
++        "           ctx->downcount > -(s64)DOLRECOMP_C_LOOP_CYCLE_BUDGET;\n"
++        "}\n"
++        "#if defined(__clang__)\n"
++        "#define DOLRECOMP_TAIL_CALL(fn) __attribute__((musttail)) return (fn)(ctx)\n"
++        "#else\n"
++        "#define DOLRECOMP_TAIL_CALL(fn) do { (fn)(ctx); return; } while (0)\n"
++        "#endif\n"
++        "void dolrecomp_indirect(CPUState* ctx);\n"
++        "\n"
+         "static inline u32 dolrecomp_rotl32(u32 value, u32 sh) {\n"
+         "    sh &= 31u;\n"
+         "    return sh ? ((value << sh) | (value >> (32u - sh))) : value;\n"
+@@ -555,6 +676,11 @@ void emit_header_for_cpu(FILE* out, DolRecompCPU cpu) {
+         "    return value;\n"
+         "}\n"
+         "\n"
++        "#if defined(PPC_FAST_F32_FROM_BITS)\n"
++        "#define dolrecomp_f32_from_bits(bits) \\\n"
++        "    PPC_FAST_F32_FROM_BITS(bits, dolrecomp_f32_from_bits)\n"
++        "#endif\n"
++        "\n"
+         "static inline u32 dolrecomp_f32_to_bits(f64 value) {\n"
+         "    u64 bits;\n"
+         "    memcpy(&bits, &value, sizeof(bits));\n"
+@@ -574,6 +700,11 @@ void emit_header_for_cpu(FILE* out, DolRecompCPU cpu) {
+         "                 ((bits >> 29) & 0x3FFFFFFFu));\n"
+         "}\n"
+         "\n"
++        "#if defined(PPC_FAST_F32_TO_BITS)\n"
++        "#define dolrecomp_f32_to_bits(value) \\\n"
++        "    PPC_FAST_F32_TO_BITS(value, dolrecomp_f32_to_bits)\n"
++        "#endif\n"
++        "\n"
+         "static inline f64 dolrecomp_f64_from_bits(u64 bits) {\n"
+         "    f64 value;\n"
+         "    memcpy(&value, &bits, sizeof(value));\n"
+@@ -597,7 +728,13 @@ void emit_header_for_cpu(FILE* out, DolRecompCPU cpu) {
+         ,
+         emit_cpu_label(cpu),
+         emit_cpu_macro(cpu),
+-        emit_cpu_label(cpu));
++        emit_cpu_label(cpu),
++        c_partition_active() ? "#if defined(PPC_FLAT_MEMORY)\n"
++                               "#include \"core/cpu_fast_fp.h\"\n"
++                               "#endif\n" : "",
++        c_partition_active() ? 2048u : 256u,
++        24u,
++        c_partition_active() ? "" : "_OFF");
+ }
+ 
+ void emit_header(FILE* out) {
+@@ -621,8 +758,10 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         return;
+     }
+ 
+-    if (ppc_op_uses_fpu(inst->op))
++    if (ppc_op_uses_fpu(inst->op) && !(c_partition_active() && g_block_checked_fp)) {
++        g_block_checked_fp = true;
+         fprintf(out, "    if (!ppc_fp_available_inline(ctx, 0x%08Xu)) return;\n", inst->address);
++    }
+ 
+     switch (inst->op) {
+     case PPC_OP_MULLI:
+@@ -1114,7 +1253,7 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         break;
+ 
+     case PPC_OP_FRES:
+-        fprintf(out, "    { f64 result; if (ppc_fres(ctx, ctx->fpr[%u], &result)) ctx->fpr[%u] = ctx->ps1[%u] = result; }\n",
++        fprintf(out, "    { f64 result; if (ppc_fres(ctx, ctx->ps[%u].fpr, &result)) ctx->ps[%u].fpr = ctx->ps[%u].ps1 = result; }\n",
+                 inst->rB, inst->rD, inst->rD);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+@@ -1127,9 +1266,9 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         const bool neg = inst->op == PPC_OP_FNMADDS || inst->op == PPC_OP_FNMSUBS;
+         fprintf(out, "    {\n");
+         fprintf(out, "        f64 result;\n");
+-        fprintf(out, "        if (ppc_fma(ctx, ctx->fpr[%u], ctx->fpr[%u], ctx->fpr[%u], true, %s, %s, &result))\n",
++        fprintf(out, "        if (ppc_fma(ctx, ctx->ps[%u].fpr, ctx->ps[%u].fpr, ctx->ps[%u].fpr, true, %s, %s, &result))\n",
+                 inst->rA, inst->rC, inst->rB, sub ? "true" : "false", neg ? "true" : "false");
+-        fprintf(out, "            ctx->fpr[%u] = ctx->ps1[%u] = result;\n", inst->rD, inst->rD);
++        fprintf(out, "            ctx->ps[%u].fpr = ctx->ps[%u].ps1 = result;\n", inst->rD, inst->rD);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         fprintf(out, "    }\n");
+         break;
+@@ -1156,7 +1295,7 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         break;
+ 
+     case PPC_OP_FRSQRTE:
+-        fprintf(out, "    { f64 result; if (ppc_frsqrte(ctx, ctx->fpr[%u], &result)) ctx->fpr[%u] = result; }\n",
++        fprintf(out, "    { f64 result; if (ppc_frsqrte(ctx, ctx->ps[%u].fpr, &result)) ctx->ps[%u].fpr = result; }\n",
+                 inst->rB, inst->rD);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+@@ -1169,9 +1308,9 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         const bool neg = inst->op == PPC_OP_FNMADD || inst->op == PPC_OP_FNMSUB;
+         fprintf(out, "    {\n");
+         fprintf(out, "        f64 result;\n");
+-        fprintf(out, "        if (ppc_fma(ctx, ctx->fpr[%u], ctx->fpr[%u], ctx->fpr[%u], false, %s, %s, &result))\n",
++        fprintf(out, "        if (ppc_fma(ctx, ctx->ps[%u].fpr, ctx->ps[%u].fpr, ctx->ps[%u].fpr, false, %s, %s, &result))\n",
+                 inst->rA, inst->rC, inst->rB, sub ? "true" : "false", neg ? "true" : "false");
+-        fprintf(out, "            ctx->fpr[%u] = result;\n", inst->rD);
++        fprintf(out, "            ctx->ps[%u].fpr = result;\n", inst->rD);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         fprintf(out, "    }\n");
+         break;
+@@ -1179,30 +1318,30 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+ 
+     case PPC_OP_FCTIW:
+     case PPC_OP_FCTIWZ:
+-        fprintf(out, "    { u64 result; if (ppc_fctiw(ctx, ctx->fpr[%u], %s, &result)) ctx->fpr[%u] = dolrecomp_f64_from_bits(result); }\n",
++        fprintf(out, "    { u64 result; if (ppc_fctiw(ctx, ctx->ps[%u].fpr, %s, &result)) ctx->ps[%u].fpr = dolrecomp_f64_from_bits(result); }\n",
+                 inst->rB, inst->op == PPC_OP_FCTIWZ ? "true" : "false", inst->rD);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+     case PPC_OP_FMR:
+-        fprintf(out, "    ctx->fpr[%u] = ctx->fpr[%u];\n", inst->rD, inst->rB);
++        fprintf(out, "    ctx->ps[%u].fpr = ctx->ps[%u].fpr;\n", inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+     case PPC_OP_FNEG:
+-        fprintf(out, "    ctx->fpr[%u] = dolrecomp_f64_from_bits(dolrecomp_f64_to_bits(ctx->fpr[%u]) ^ 0x8000000000000000ull);\n",
++        fprintf(out, "    ctx->ps[%u].fpr = dolrecomp_f64_from_bits(dolrecomp_f64_to_bits(ctx->ps[%u].fpr) ^ 0x8000000000000000ull);\n",
+                 inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+     case PPC_OP_FABS:
+-        fprintf(out, "    ctx->fpr[%u] = dolrecomp_f64_from_bits(dolrecomp_f64_to_bits(ctx->fpr[%u]) & 0x7FFFFFFFFFFFFFFFull);\n",
++        fprintf(out, "    ctx->ps[%u].fpr = dolrecomp_f64_from_bits(dolrecomp_f64_to_bits(ctx->ps[%u].fpr) & 0x7FFFFFFFFFFFFFFFull);\n",
+                 inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+     case PPC_OP_FNABS:
+-        fprintf(out, "    ctx->fpr[%u] = dolrecomp_f64_from_bits(dolrecomp_f64_to_bits(ctx->fpr[%u]) | 0x8000000000000000ull);\n",
++        fprintf(out, "    ctx->ps[%u].fpr = dolrecomp_f64_from_bits(dolrecomp_f64_to_bits(ctx->ps[%u].fpr) | 0x8000000000000000ull);\n",
+                 inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+@@ -1214,7 +1353,7 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+ 
+     case PPC_OP_FSEL:
+         fprintf(out, "    {\n");
+-        fprintf(out, "        ctx->fpr[%u] = (ctx->fpr[%u] >= 0.0) ? ctx->fpr[%u] : ctx->fpr[%u];\n",
++        fprintf(out, "        ctx->ps[%u].fpr = (ctx->ps[%u].fpr >= 0.0) ? ctx->ps[%u].fpr : ctx->ps[%u].fpr;\n",
+                 inst->rD, inst->rA, inst->rC, inst->rB);
+         if (inst->rc) {
+             emit_set_cr1_from_fpscr(out);
+@@ -1240,7 +1379,7 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         break;
+ 
+     case PPC_OP_MFFS:
+-        fprintf(out, "    ctx->fpr[%u] = dolrecomp_f64_from_bits(0xFFF8000000000000ull | ctx->fpscr);\n", inst->rD);
++        fprintf(out, "    ctx->ps[%u].fpr = dolrecomp_f64_from_bits(0xFFF8000000000000ull | ctx->fpscr);\n", inst->rD);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+@@ -1269,7 +1408,7 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         fprintf(out, "    {\n");
+         fprintf(out, "        u32 mask = 0;\n");
+         fprintf(out, "        for (u32 i = 0; i < 8; i++) if (0x%02Xu & (1u << i)) mask |= 0xFu << (i * 4);\n", inst->fm);
+-        fprintf(out, "        u32 source = (u32)dolrecomp_f64_to_bits(ctx->fpr[%u]);\n", inst->rB);
++        fprintf(out, "        u32 source = (u32)dolrecomp_f64_to_bits(ctx->ps[%u].fpr);\n", inst->rB);
+         fprintf(out, "        ctx->fpscr = (ctx->fpscr & ~mask) | (source & mask);\n");
+         fprintf(out, "        ppc_fpscr_updated(ctx);\n");
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+@@ -1324,32 +1463,32 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         break;
+ 
+     case PPC_OP_PS_NEG:
+-        fprintf(out, "    ctx->fpr[%u] = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->fpr[%u]) ^ 0x80000000u);\n",
++        fprintf(out, "    ctx->ps[%u].fpr = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps[%u].fpr) ^ 0x80000000u);\n",
+                 inst->rD, inst->rB);
+-        fprintf(out, "    ctx->ps1[%u] = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps1[%u]) ^ 0x80000000u);\n",
++        fprintf(out, "    ctx->ps[%u].ps1 = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps[%u].ps1) ^ 0x80000000u);\n",
+                 inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+     case PPC_OP_PS_ABS:
+-        fprintf(out, "    ctx->fpr[%u] = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->fpr[%u]) & 0x7FFFFFFFu);\n",
++        fprintf(out, "    ctx->ps[%u].fpr = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps[%u].fpr) & 0x7FFFFFFFu);\n",
+                 inst->rD, inst->rB);
+-        fprintf(out, "    ctx->ps1[%u] = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps1[%u]) & 0x7FFFFFFFu);\n",
++        fprintf(out, "    ctx->ps[%u].ps1 = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps[%u].ps1) & 0x7FFFFFFFu);\n",
+                 inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+     case PPC_OP_PS_NABS:
+-        fprintf(out, "    ctx->fpr[%u] = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->fpr[%u]) | 0x80000000u);\n",
++        fprintf(out, "    ctx->ps[%u].fpr = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps[%u].fpr) | 0x80000000u);\n",
+                 inst->rD, inst->rB);
+-        fprintf(out, "    ctx->ps1[%u] = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps1[%u]) | 0x80000000u);\n",
++        fprintf(out, "    ctx->ps[%u].ps1 = dolrecomp_ps_from_bits(dolrecomp_ps_to_bits(ctx->ps[%u].ps1) | 0x80000000u);\n",
+                 inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+     case PPC_OP_PS_MR:
+-        fprintf(out, "    ctx->fpr[%u] = ctx->fpr[%u];\n", inst->rD, inst->rB);
+-        fprintf(out, "    ctx->ps1[%u] = ctx->ps1[%u];\n", inst->rD, inst->rB);
++        fprintf(out, "    ctx->ps[%u].fpr = ctx->ps[%u].fpr;\n", inst->rD, inst->rB);
++        fprintf(out, "    ctx->ps[%u].ps1 = ctx->ps[%u].ps1;\n", inst->rD, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+ 
+@@ -1416,16 +1555,16 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         bool lane1 = inst->op == PPC_OP_PS_CMPU1 || inst->op == PPC_OP_PS_CMPO1;
+         bool ordered = inst->op == PPC_OP_PS_CMPO0 || inst->op == PPC_OP_PS_CMPO1;
+         const char* bank = lane1 ? "ps1" : "fpr";
+-        fprintf(out, "    ppc_fcmp(ctx, %u, ctx->%s[%u], ctx->%s[%u], %s);\n",
+-                inst->crfD, bank, inst->rA, bank, inst->rB,
++        fprintf(out, "    ppc_fcmp(ctx, %u, ctx->ps[%u].%s, ctx->ps[%u].%s, %s);\n",
++                inst->crfD, inst->rA, bank, inst->rB, bank,
+                 ordered ? "true" : "false");
+         break;
+     }
+ 
+     case PPC_OP_PS_SEL:
+-        fprintf(out, "    ctx->fpr[%u] = ((f32)ctx->fpr[%u] >= 0.0f) ? ctx->fpr[%u] : ctx->fpr[%u];\n",
++        fprintf(out, "    ctx->ps[%u].fpr = ((f32)ctx->ps[%u].fpr >= 0.0f) ? ctx->ps[%u].fpr : ctx->ps[%u].fpr;\n",
+                 inst->rD, inst->rA, inst->rC, inst->rB);
+-        fprintf(out, "    ctx->ps1[%u] = ((f32)ctx->ps1[%u] >= 0.0f) ? ctx->ps1[%u] : ctx->ps1[%u];\n",
++        fprintf(out, "    ctx->ps[%u].ps1 = ((f32)ctx->ps[%u].ps1 >= 0.0f) ? ctx->ps[%u].ps1 : ctx->ps[%u].ps1;\n",
+                 inst->rD, inst->rA, inst->rC, inst->rB);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+@@ -1590,7 +1729,7 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+     case PPC_OP_STFIWX:
+         fprintf(out, "    {\n        u32 ea = ");
+         emit_xform_ea(out, inst->rA, inst->rB, false);
+-        fprintf(out, ";\n        mem_write32(ctx, ea, (u32)dolrecomp_f64_to_bits(ctx->fpr[%u]));\n    }\n", inst->rS);
++        fprintf(out, ";\n        mem_write32(ctx, ea, (u32)dolrecomp_f64_to_bits(ctx->ps[%u].fpr));\n    }\n", inst->rS);
+         break;
+ 
+     case PPC_OP_DCBZ:
+@@ -1611,6 +1750,18 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+     case PPC_OP_DCBF:
+     case PPC_OP_DCBI:
+     case PPC_OP_ICBI:
++        if (c_partition_active() && inst->op != PPC_OP_ICBI) {
++            // Cache flush loops run millions of times per second.
++            fprintf(out, "    {\n        u32 ea = ");
++            emit_xform_ea(out, inst->rA, inst->rB, false);
++            fprintf(out, ";\n        ppc_cache_control(ctx, %s, ea, 0x%08Xu);\n",
++                    inst->op == PPC_OP_DCBST  ? "PPC_CACHE_DCBST"
++                    : inst->op == PPC_OP_DCBF ? "PPC_CACHE_DCBF"
++                                              : "PPC_CACHE_DCBI",
++                    inst->address);
++            fprintf(out, "        if (ctx->exception) return;\n    }\n");
++            break;
++        }
+         fprintf(out, "    ppc_fallback_instruction(ctx, 0x%08Xu, 0x%08Xu);\n",
+                 inst->raw, inst->address);
+         fprintf(out, "    return;\n");
+@@ -1662,11 +1813,11 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+ 
+     case PPC_OP_BCLR:
+         emit_dynamic_branch(out, inst, "ctx->lr & ~3u",
+-                            route_local_returns, func_start);
++                            route_local_returns, func_start, func_end);
+         break;
+ 
+     case PPC_OP_BCCTR:
+-        emit_dynamic_branch(out, inst, "ctx->ctr & ~3u", false, func_start);
++        emit_dynamic_branch(out, inst, "ctx->ctr & ~3u", false, func_start, func_end);
+         break;
+ 
+     case PPC_OP_TWI:
+@@ -1686,6 +1837,12 @@ static void emit_instruction_with_range(FILE* out, const PPCInst* inst,
+         break;
+ 
+     case PPC_OP_SC:
++        if (c_partition_active() && inst->address + 4u < func_end) {
++            fprintf(out, "    if (!ppc_system_call_is_sync(ctx, 0x%08Xu)) {\n", inst->address);
++            fprintf(out, "        ppc_system_call_exception(ctx, 0x%08Xu);\n", inst->address);
++            fprintf(out, "        return;\n    }\n");
++            break;
++        }
+         fprintf(out, "    ppc_system_call_exception(ctx, 0x%08Xu);\n", inst->address);
+         fprintf(out, "    return;\n");
+         break;
+@@ -1881,18 +2038,49 @@ void emit_instruction(FILE* out, const PPCInst* inst) {
+     emit_instruction_with_range(out, inst, 0, (u32)-1, false, false);
+ }
+ 
++// Charge of an outlined loop: every block in it, since an entry point in the
++// middle splits the body into several.
++static u32 counted_loop_cycles(const CFunctionCFG* cfg, u32 first, u32 last) {
++    u32 cycles = 0;
++    for (u32 i = first; i <= last; ++i)
++        if (cfg->leaders[i])
++            cycles += cfg->block_cycles[i];
++    return cycles;
++}
++
++// Function partition: instructions that only touch registers and memory keep
++// the guest address in a local, which the memory helpers store in ctx->pc if
++// they have to call the runtime.
++static void emit_address(FILE* out, const PPCInst* inst) {
++    if (!c_partition_active()) {
++        fprintf(out, "    ctx->pc = 0x%08Xu;\n", inst->address);
++        return;
++    }
++    if (inst->embedded_data)
++        return;
++    if (!ppc_op_uses_fpu(inst->op) && !c_instruction_is_simple(inst))
++        fprintf(out, "    ctx->pc = 0x%08Xu;\n", inst->address);
++    fprintf(out, "    cia = 0x%08Xu;\n", inst->address);
++}
++
+ static void emit_counted_loop(FILE* out, const PPCInst* insts,
+                               const CFunctionCFG* cfg, u32 function_address,
+                               u32 function_end, u32 first, u32 last) {
+     u32 loop_address = insts[first].address;
+     u32 continuation = insts[last].address + 4u;
+ 
+-    fprintf(out, "static void loop_%08X(CPUState* ctx) {\n", loop_address);
++    fprintf(out, "static void loop_%08X(CPUState* %sctx) {\n", loop_address,
++            c_partition_active() ? "restrict " : "");
++    if (c_partition_active())
++        fprintf(out, "    u32 cia = 0; (void)cia;\n");
+     fprintf(out, "label_%08X:\n", loop_address);
+-    fprintf(out, "    ctx->downcount -= %u;\n", cfg->block_cycles[first]);
++    fprintf(out, "    ctx->downcount -= %u;\n",
++            c_partition_active() ? counted_loop_cycles(cfg, first, last)
++                                 : cfg->block_cycles[first]);
++    g_block_checked_fp = false;
+     for (u32 i = first; i <= last; ++i) {
+         if (cfg->materialize_pc[i])
+-            fprintf(out, "    ctx->pc = 0x%08Xu;\n", insts[i].address);
++            emit_address(out, &insts[i]);
+         emit_instruction_with_range(out, &insts[i], function_address,
+                                     function_end, i == last, false);
+     }
+@@ -1920,9 +2108,20 @@ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr) {
+                               cfg.loop_ends[i]);
+     }
+ 
+-    fprintf(out, "void func_%08X(CPUState* ctx) {\n", func_addr);
++    const bool partition = c_partition_active();
++    fprintf(out, "void func_%08X(CPUState* %sctx) {\n", func_addr,
++            partition ? "restrict " : "");
++    if (partition) {
++        fprintf(out, "    u32 cia = 0; (void)cia;\n");
++        // Direct calls nearly always arrive here.
++        fprintf(out, "    if (ctx->pc == 0x%08Xu) goto label_%08X;\n", func_addr,
++                func_addr);
++        fprintf(out, "    goto entries_%08X;\nentries_%08X:\n", func_addr, func_addr);
++    }
+     fprintf(out, "    switch (ctx->pc) {\n");
+     for (u32 i = 0; i < count; i++) {
++        if (partition && !c_partition_is_entry(insts[i].address))
++            continue;
+         fprintf(out, "    case 0x%08Xu: goto label_%08X;\n",
+                 insts[i].address, insts[i].address);
+     }
+@@ -1941,8 +2140,10 @@ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr) {
+             fprintf(out, "    return;\n");
+             continue;
+         }
++        if (cfg.leaders[i])
++            g_block_checked_fp = false;
+         if (cfg.materialize_pc[i])
+-            fprintf(out, "    ctx->pc = 0x%08Xu;\n", insts[i].address);
++            emit_address(out, &insts[i]);
+         if (cfg.leaders[i] && cfg.block_cycles[i] != 0)
+             fprintf(out, "    ctx->downcount -= %u;\n", cfg.block_cycles[i]);
+         emit_instruction_with_range(
+@@ -1952,7 +2153,12 @@ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr) {
+     }
+ 
+     fprintf(out, "    ctx->pc = 0x%08Xu;\n", func_end);
+-    if (has_local_returns) {
++    if (partition) {
++        if (c_partition_function_start(func_end))
++            fprintf(out, "    if (dolrecomp_partition_may_continue(ctx))\n"
++                         "        DOLRECOMP_TAIL_CALL(func_%08X);\n", func_end);
++        fprintf(out, "    return;\n");
++    } else if (has_local_returns) {
+         fprintf(out, "    return;\n");
+         fprintf(out, "return_dispatch_%08X:\n", func_addr);
+         fprintf(out, "    if (ctx->downcount <= -(s64)DOLRECOMP_C_LOOP_CYCLE_BUDGET) return;\n");

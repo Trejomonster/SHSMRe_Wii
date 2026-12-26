@@ -1,0 +1,268 @@
+"""Cambios al propio juego, hechos en el C que genera DolRecomp. Uso: game_patches.py CARPETA_GENERADA
+Los datos del juego en memoria no cambian, asi que el runtime sigue dando por bueno el codigo nativo."""
+import glob, re, sys
+# (direccion, instruccion original, constante, constante nueva)
+AJUSTES = [
+    # El juego situa el puntero en la media de las 8 ultimas muestras del mando, y lo da por perdido con
+    # menos de 5. Contra el pulso de la mano va bien, pero con el raton son 60 ms de retraso.
+    (0x8000ABAC, 'cmpwi   r5, 8', 8, 1),
+    (0x8000ABB4, 'cmpwi   r5, 4', 4, 0),
+    # La misma media, al mirar a que distancia esta lo que hay debajo del puntero.
+    (0x8000976C, 'cmpwi   r7, 8', 8, 1),
+]
+# (direccion, instruccion original, C original, C nuevo)
+# Con mando, el jugador gira con la palanca como en la version de PS2, no con el puntero. El runtime
+# deja en 0x80002300 si la palanca manda, cuanto se empuja a los lados y cuanto arriba o abajo; aqui se
+# guardan detras lo rapido que se gira y la altura de la vista (StickView en shattered_memories.cpp).
+LEE = 'f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));'
+PALANCA = """
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        %s
+        if (mem_read32(ctx, 0x80002300u)) {%s
+        }
+#undef VISTA
+#undef PONER"""
+CAPA = """
+        {
+            const f64 forma = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u));
+            if (forma > 0 && forma < 1 && mem_read32(ctx, ctx->gpr[30] + 8) == 0x44050000u &&
+                mem_read32(ctx, ctx->gpr[30] + 12) == 0x446A8000u) {
+                mem_write32(ctx, ctx->gpr[30] + 52, dolrecomp_f32_to_bits(469 - 469 / forma));
+                mem_write32(ctx, ctx->gpr[30] + 60, dolrecomp_f32_to_bits(469 + 469 / forma));
+            }
+        }"""
+CAMBIOS = [
+    # Al abrir una puerta el juego descomprime de una vez lo que hay detras (zlib). Que lo haga el runtime.
+    (0x801CA250, 'stwu     r1, -80(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-80);',
+     'if (ppc_native_inflate_fast(ctx, 0x80429750u)) { ctx->pc = ctx->lr & ~3u; return; }'
+     ' u32 ea = ctx->gpr[1] + (u32)(s32)(-80);'),
+    (0x801C9624, 'stwu     r1, -32(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-32);',
+     'if (ppc_native_adler32(ctx)) { ctx->pc = ctx->lr & ~3u; return; }'
+     ' u32 ea = ctx->gpr[1] + (u32)(s32)(-32);'),
+    (0x801CC2D0, 'stwu     r1, -160(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-160);',
+     'if (ppc_native_inflate_table(ctx)) { ctx->pc = ctx->lr & ~3u; return; }'
+     ' u32 ea = ctx->gpr[1] + (u32)(s32)(-160);'),
+    # La funcion con la que copia memoria.
+    (0x80005F34, 'cmplwi  cr1, r5, 0x0000', 'u32 val_a = (u32)(ctx->gpr[5]);',
+     'if (ppc_native_memmove(ctx, ctx->gpr[3], ctx->gpr[4], ctx->gpr[5])) { ctx->pc = ctx->lr & ~3u; return; }'
+     ' u32 val_a = (u32)(ctx->gpr[5]);'),
+    # Cada vez que el juego pide memoria para un objeto pequeno busca un hueco mirando, bit a bit, todo lo
+    # que ya esta ocupado. Que se salte de golpe los trozos llenos.
+    (0x802A380C, 'lbz     r6, 0(r5)', 'u32 ea = ctx->gpr[5] + (u32)(s32)(0);', """while (ctx->gpr[11] == 0 && ctx->ctr > 1 && ppc_flat_is_ram(ctx->gpr[5])) {
+            u64 libres;
+            memcpy(&libres, ppc_flat_pointer(ctx, ctx->gpr[5]), 8);
+            libres = ~libres;
+            u32 llenos = libres ? (u32)__builtin_ctzll(libres) / 8u : 8u;
+            if (llenos > ctx->ctr - 1) llenos = ctx->ctr - 1;
+            ctx->gpr[26] -= 8 * llenos; ctx->gpr[8] += 8 * llenos;
+            ctx->gpr[12] += llenos; ctx->gpr[5] += llenos;
+            ctx->ctr -= llenos; ctx->downcount -= 10 * llenos;
+            if (llenos < 8) break;
+        }
+        u32 ea = ctx->gpr[5] + (u32)(s32)(0);"""),
+    # El giro tarda un poco en llegar a lo que pide la palanca, pero al soltarla se para en el acto.
+    (0x8005DAF8, 'lfs     f3, 12(r3)', LEE, PALANCA % (LEE, """
+            const f64 falta = VISTA(4) - VISTA(12), lejos = fabs(falta);
+            const f64 paso = 3 * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80491B40u)) * (lejos < 1 ? 1 : lejos > 2 ? 2 : lejos);
+            value = lejos <= paso ? VISTA(4) : VISTA(12) + (falta < 0 ? -paso : paso);
+            PONER(12, value);
+            if (VISTA(4) == 0 && VISTA(8) == 0) value = 0;""")),
+    (0x8005DB08, 'lfs     f3, 8(r3)', LEE, PALANCA % (LEE, ' value = -VISTA(8);')),
+    # La altura de la vista se queda donde se deja.
+    (0x801192AC, 'lfs     f7, 8(r3)', LEE, PALANCA % (LEE, """
+            f64 altura = VISTA(16) + VISTA(8) * 2 * ctx->ps[30].fpr;
+            altura = altura < -1 ? -1 : altura > 1 ? 1 : altura;
+            PONER(16, altura);
+            mem_write32(ctx, 0x80002314u, 1);
+            value = -altura;""")),
+    # Y la camara va hasta ella a la velocidad de PS2, sin frenar al llegar.
+    (0x801192E4, 'lfs     f7, 44(r29)', LEE, PALANCA % (LEE, ' if (mem_read32(ctx, 0x80002314u)) value = 72;')),
+    (0x801192F4, 'lfs     f7, 48(r29)', LEE, PALANCA % (LEE, """
+            if (mem_read32(ctx, 0x80002314u)) value = 0;
+            mem_write32(ctx, 0x80002314u, 0);""")),
+    # Campo de vision, relacion de aspecto y estatica que se eligen en el launcher. El runtime deja en
+    # 0x80002330 por cuanto se multiplica la vista, solo con la camara que sigue al jugador (0: nada); detras
+    # se guarda por cuanto iba al empezar a pasar de una camara a otra, que el juego hace poco a poco.
+    (0x80115D20, 'fmr    f2, f31', 'ctx->ps[2].fpr = ctx->ps[31].fpr;', """ctx->ps[2].fpr = ctx->ps[31].fpr;
+    if (mem_read32(ctx, 0x80002330u)) {
+        const u32 gestor = ctx->gpr[30], especial = mem_read32(ctx, gestor + 672);
+        u32 camara = especial ? mem_read32(ctx, especial) : 0;
+        const int cambiando = !camara && mem_read8(ctx, gestor + 32);
+        if (!camara) camara = mem_read32(ctx, gestor + 192 + 4 * mem_read32(ctx, gestor + 8));
+        f64 escala = camara && mem_read32(ctx, camara + 0x2C) == 0x803F58C8u ? (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002330u)) : 1;
+        if (cambiando) {
+            const f64 antes = mem_read32(ctx, 0x80002334u) ? (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002334u)) : 1;
+            escala = antes + (escala - antes) * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, gestor + 28));
+        } else {
+            mem_write32(ctx, 0x80002334u, dolrecomp_f32_to_bits(escala));
+        }
+        ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr * escala);
+    }
+    if (mem_read32(ctx, 0x80002380u)) mem_write32(ctx, 0x80002388u, 1);"""),
+    # En 0x80002338, lo mismo para todas las camaras: con 16:10 se ve lo de siempre y mas por arriba y abajo.
+    (0x801F7B88, 'stfs     f1, 8(r1)', 'mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[1].fpr));',
+     """if (mem_read32(ctx, 0x80002338u)) ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002338u)));
+        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[1].fpr));"""),
+    # La altura del puntero no depende de lo ancha que sea la imagen: 1 es 16:9, y lo demas, lo que
+    # pone el runtime en 0x80528628.
+    (0x8000AC0C, 'fmuls   f1, f0, f1', 'ppc_fmuls(ctx, 1, 0, 1);', """ppc_fmuls(ctx, 1, 0, 1);
+    ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u)));"""),
+    # Lo mismo al mirar a que distancia esta lo que hay debajo.
+    (0x80009820, 'fmuls   f1, f0, f4', 'ppc_fmuls(ctx, 1, 0, 4);', """ppc_fmuls(ctx, 1, 0, 4);
+    ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u)));"""),
+    # Los videos ocupan toda la pantalla, tenga la forma que tenga. Que conserven la suya, 16:9, centrados,
+    # y que lo de alrededor sea negro. En 0x80002340 se guarda el rectangulo original; tras pintar el video
+    # se pintan dos mas con la ultima etapa de color a cero, y se deja como estaba.
+    (0x8009A628, 'li      r3, 128', 'ctx->gpr[3] = (u32)(s32)(128);', """ctx->gpr[3] = (u32)(s32)(128);
+    {
+        const f64 forma = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80528628u));
+        const s32 ancho = (s16)ctx->gpr[28], alto = (s16)ctx->gpr[29];
+        if (forma > 0 && fabs(forma - 1) > 0.001 && ancho >= 600) {
+            mem_write32(ctx, 0x80002340u, (u32)(((s16)ctx->gpr[24]) << 16) | (u16)ctx->gpr[25]);
+            mem_write32(ctx, 0x80002344u, (u32)(ancho << 16) | (u16)alto);
+            const s32 w = forma < 1 ? (s32)(ancho * forma + 0.5) : ancho;
+            const s32 h = forma > 1 ? (s32)(alto / forma + 0.5) : alto;
+            ctx->gpr[24] += (u32)((ancho - w) / 2);
+            ctx->gpr[25] += (u32)((alto - h) / 2);
+            ctx->gpr[28] = (u32)w;
+            ctx->gpr[29] = (u32)h;
+        }
+    }"""),
+    (0x8009A710, 'addi    r11, r1, 160', 'ctx->gpr[11] = ctx->gpr[1] + (u32)(s32)(160);', """ctx->gpr[11] = ctx->gpr[1] + (u32)(s32)(160);
+    if (mem_read32(ctx, 0x80002344u)) {
+        const u32 etapa = mem_read32(ctx, mem_read32(ctx, ctx->gpr[2] - 18816u) + 384 + 12);
+        const u32 lugar = mem_read32(ctx, 0x80002340u), medida = mem_read32(ctx, 0x80002344u);
+        const s32 x0 = (s16)(lugar >> 16), y0 = (s16)lugar, x3 = x0 + (s16)(medida >> 16), y3 = y0 + (s16)medida;
+        const s32 x1 = (s16)ctx->gpr[24], y1 = (s16)ctx->gpr[25], x2 = x1 + (s16)ctx->gpr[28], y2 = y1 + (s16)ctx->gpr[29];
+        const s32 r[2][4] = {{x0, y0, x1 > x0 ? x1 : x3, x1 > x0 ? y3 : y1}, {x1 > x0 ? x2 : x0, x1 > x0 ? y0 : y2, x3, y3}};
+        mem_write8(ctx, 0xCC008000u, 0x61);
+        mem_write32(ctx, 0xCC008000u, etapa | 0xFFFFu);
+        mem_write8(ctx, 0xCC008000u, 0x87);
+        mem_write16(ctx, 0xCC008000u, 8);
+        for (int i = 0; i < 8; i++) {
+            const s32 *q = r[i / 4];
+            const int e = i & 3;
+            mem_write32(ctx, 0xCC008000u, dolrecomp_f32_to_bits(e == 1 || e == 2 ? q[2] : q[0]));
+            mem_write32(ctx, 0xCC008000u, dolrecomp_f32_to_bits(e >= 2 ? q[3] : q[1]));
+            mem_write32(ctx, 0xCC008000u, dolrecomp_f32_to_bits(ctx->ps[31].fpr));
+            mem_write32(ctx, 0xCC008000u, 0);
+        }
+        mem_write8(ctx, 0xCC008000u, 0x61);
+        mem_write32(ctx, 0xCC008000u, etapa);
+        mem_write32(ctx, 0x80002344u, 0);
+    }"""),
+    # La pausa oscurece la escena con una imagen de 938 x 532, la unica de ese tamano. Que llegue a los lados.
+    (0x8010CF04, 'lfs     f0, 44(r30)', LEE, LEE + CAPA),
+    (0x8010CF54, 'lfs     f0, 44(r30)', LEE, LEE + CAPA),
+    # Y en 0x8000233C, cuanta estatica se quita, de 0 a 256, de la opacidad que pide el juego.
+    (0x801E7998, 'lwz     r0, 0(r3)', 'ctx->gpr[0] = mem_read32(ctx, ea);', """ctx->gpr[0] = mem_read32(ctx, ea);
+        if (mem_read32(ctx, 0x8000233Cu)) {
+            const u32 queda = 256 - mem_read32(ctx, 0x8000233Cu);
+            ctx->gpr[0] = (ctx->gpr[0] & 0xFFFFFF00u) | (((ctx->gpr[0] & 0xFFu) * queda + 128) >> 8);
+        }"""),
+    # Las pestanas de Opciones prestan al juego una lista de piezas que no es de su memoria (options_pages.cpp).
+    # Cuando va a soltarla, que suelte la suya, que esta guardada en 0x93E00010. La pausa con el modo
+    # foto (photo_menu.cpp) hace lo mismo con otra, en 0x93F00010.
+    (0x801AD0E4, 'stwu     r1, -16(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-16);',
+     """if (ctx->gpr[3] - 0x93F00000u < 0x100000u) {
+            ctx->gpr[3] = mem_read32(ctx, 0x93F00010u);
+            mem_write32(ctx, 0x93F00010u, 0);
+        } else if (ctx->gpr[3] - 0x93E00000u < 0x100000u) {
+            ctx->gpr[3] = mem_read32(ctx, 0x93E00010u);
+            mem_write32(ctx, 0x93E00010u, 0);
+        }
+        u32 ea = ctx->gpr[1] + (u32)(s32)(-16);"""),
+    # Y la pagina de esa pestana la prepara otro hilo: aqui, antes de que el menu haga nada, el juego se cambia
+    # a ella de una vez. En 0x93E00020: si hay una, su pagina, sus piezas, la lista de todas y el boton elegido.
+    (0x800E9A94, 'addi    r3, r15, 7588', 'ctx->gpr[3] = ctx->gpr[15] + (u32)(s32)(7588);',
+     """if (mem_read32(ctx, 0x93E00020u)) {
+            const u32 abierta = mem_read32(ctx, ctx->gpr[15] + 7588), pagina = mem_read32(ctx, 0x93E00024u);
+            if (abierta && mem_read32(ctx, abierta + 20) == pagina) {
+                mem_write32(ctx, pagina + 88, mem_read32(ctx, 0x93E00028u));
+                mem_write32(ctx, abierta + 8, mem_read32(ctx, 0x93E0002Cu));
+                mem_write32(ctx, abierta + 12, mem_read32(ctx, 0x93E00030u));
+                mem_write32(ctx, abierta + 16, mem_read32(ctx, 0x93E00030u));
+                mem_write32(ctx, abierta + 24, mem_read32(ctx, 0x93E00034u));
+            }
+            mem_write32(ctx, 0x93E00020u, 0);
+        }
+        ctx->gpr[3] = ctx->gpr[15] + (u32)(s32)(7588);"""),
+    # Modo foto (photo_camera.cpp). En 0x80002380: si esta abierto, media altura de lo que se ve a un metro (0: la del juego), si
+    # la lente que viene es la de la camara, si se esconde la interfaz, y en 0x80002390 donde esta la camara.
+    # En 0x800023D0, si la estatica se ve aun asi, y en 0x800023D4 el juego deja cual es la camara.
+    (0x80115CF4, 'or   r4, r28, r28', 'ctx->gpr[4] = ctx->gpr[28] | ctx->gpr[28];',
+     'ctx->gpr[4] = mem_read32(ctx, 0x80002380u) ? 0x80002390u : ctx->gpr[28];'),
+    (0x801F7BE0, 'fcmpo   cr0, f1, f0', 'ppc_fcmp(ctx, 0, ctx->ps[1].fpr, ctx->ps[0].fpr, true);',
+     """if (mem_read32(ctx, 0x80002388u)) {
+        const f64 alto = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002384u));
+        mem_write32(ctx, 0x80002388u, 0);
+        mem_write32(ctx, 0x800023D4u, ctx->gpr[4]);
+        if (alto > 0) {
+        ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / ctx->ps[2].fpr * alto);
+        ctx->ps[2].fpr = alto;
+        mem_write32(ctx, ctx->gpr[1] + 8, dolrecomp_f32_to_bits(ctx->ps[1].fpr));
+        mem_write32(ctx, ctx->gpr[1] + 12, dolrecomp_f32_to_bits(alto));
+        }
+    }
+    ppc_fcmp(ctx, 0, ctx->ps[1].fpr, ctx->ps[0].fpr, true);"""),
+    (0x800EB250, 'lbz     r0, -28011(r13)', 'ctx->gpr[0] = mem_read8(ctx, ea);',
+     'ctx->gpr[0] = mem_read32(ctx, 0x8000238Cu) ? 0 : mem_read8(ctx, ea);'),
+    (0x801E74D0, 'lbz     r0, -24286(r13)', 'ctx->gpr[0] = mem_read8(ctx, ea);',
+     'ctx->gpr[0] = mem_read32(ctx, 0x8000238Cu) && !mem_read32(ctx, 0x800023D0u) ? 0 : mem_read8(ctx, ea);'),
+    (0x800EA4D4, 'lwz     r0, 0(r14)', 'ctx->gpr[0] = mem_read32(ctx, ea);',
+     'ctx->gpr[0] = mem_read32(ctx, 0x8000238Cu) ? 0 : mem_read32(ctx, ea);'),
+    # La camara de la consulta gira con su propio umbral. Con esto respeta tambien el general, que el
+    # runtime sube cuando la vista debe quedarse como esta (TURN_THRESHOLD en shattered_memories.cpp).
+    (0x8011BDF4, 'lfs     f2, 216(r31)',
+     'f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));',
+     'f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));'
+     ' const f64 general = dolrecomp_f32_from_bits(mem_read32(ctx, 0x8045A684u));'
+     ' if (general > value) value = general;'),
+    # Esa camara gira mientras el puntero esta a un lado, pero arriba y abajo mira tan lejos como este
+    # el puntero. Si su recorrido horizontal es corto, como en la consulta, que haga lo mismo a los
+    # lados: con la curva y la suavidad de la vertical (desde 8011BE0C) y su propia velocidad. El juego
+    # pasa despues el angulo por un seno que lo frena cerca de los limites; aqui se compensa.
+    (0x8011BE38, 'stfs     f0, 192(r31)',
+     'mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[0].fpr));',
+     """
+#define CAMARA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[31] + (o))))
+        const f64 der = CAMARA(160), izq = CAMARA(164), todo = der + izq;
+        if (der > 0 && izq > 0 && todo <= 90) {
+            const f64 pi = 3.14159265358979323846;
+            const f64 centro = (1 - cos(pi * der / todo)) / 2 * todo - der;
+            const f64 lado = CAMARA(404), minimo = CAMARA(228), maximo = CAMARA(232);
+            f64 parte = (fabs(lado) - minimo) / (maximo - minimo);
+            parte = parte <= 0 ? 0 : parte >= 1 ? 1 : pow(parte, CAMARA(224));
+            const f64 meta = lado > 0 ? centro + parte * (izq - centro) : centro - parte * (der + centro);
+            f64 ahora = (1 - cos(pi * (CAMARA(192) + der) / todo)) / 2 * todo - der;
+            f64 ritmo = fabs(meta - ahora) / 8;
+            if (ritmo > 1) ritmo = 1;
+            const f64 paso = ritmo * ritmo * CAMARA(184) * ctx->ps[31].fpr;
+            ahora = meta > ahora + paso ? ahora + paso : meta < ahora - paso ? ahora - paso : meta;
+            f64 fraccion = (ahora + der) / todo;
+            fraccion = fraccion < 0 ? 0 : fraccion > 1 ? 1 : fraccion;
+            ctx->ps[0].fpr = (f32)(acos(1 - 2 * fraccion) / pi * todo - der);
+        }
+#undef CAMARA
+        mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[0].fpr));"""),
+]
+pendientes = {a[0]: a for a in AJUSTES + CAMBIOS}
+for f in glob.glob(sys.argv[1] + '/chunks/*.c'):
+    texto = nuevo = open(f, encoding='utf8', newline='').read()
+    for pc, orden, de, a in list(pendientes.values()):
+        i = nuevo.find(f'// {pc:08X}: {orden}')
+        if i < 0: continue
+        fin = nuevo.index(f'// {pc + 4:08X}:', i)
+        trozo = nuevo[i:fin]
+        if isinstance(de, str):
+            n = trozo.count(de)
+            if a not in trozo: trozo = trozo.replace(de, a)
+        else:
+            trozo, n = re.subn(rf'val_b = \(s32\)\(({de}|{a})\);', f'val_b = (s32)({a});', trozo)
+        assert n == 1, f'{pc:08X}: el codigo generado no es el esperado'
+        nuevo = nuevo[:i] + trozo + nuevo[fin:]
+        del pendientes[pc]
+    if nuevo != texto: open(f, 'w', encoding='utf8', newline='').write(nuevo)
+assert not pendientes, 'no encontrados: ' + ', '.join(f'{p:08X}' for p in pendientes)
+print(f'ajustes: {len(AJUSTES + CAMBIOS)} aplicados')

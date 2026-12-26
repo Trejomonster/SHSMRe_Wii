@@ -1,0 +1,25 @@
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 2
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "SHSM-Wii (unofficial fan project)"
+      VALUE "FileDescription", "Shattered Memories, compiled on this PC from the user's own copy"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "InternalName", "gR5WEA4_recomp"
+      VALUE "LegalCopyright", "Built locally by the launcher. Do not distribute."
+      VALUE "OriginalFilename", "gR5WEA4_recomp.dll"
+      VALUE "ProductName", "Shattered Memories PC Recomp"
+      VALUE "ProductVersion", "1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
