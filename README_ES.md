@@ -11,6 +11,7 @@
   <img alt="Renderizador" src="https://img.shields.io/badge/Renderizador-Vulkan-AC162C?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="Objetivo" src="https://img.shields.io/badge/Objetivo-R5WEA4%20(USA)-1F6FEB?style=flat-square">
   <img alt="Licencia" src="https://img.shields.io/badge/Licencia-GPL--3.0-3DA639?style=flat-square">
+  <a href="https://discord.gg/2vxny2yuc9"><img alt="Entra en el Discord" src="https://img.shields.io/badge/Discord-%C3%9Anete-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
 </p>
 
 > **Trae tu propia copia del disco.** Necesitas tu propio volcado de *Silent Hill: Shattered Memories* para Wii, **edición USA (`R5WEA4`, revisión 0)**.

@@ -11,6 +11,7 @@
   <img alt="Renderer" src="https://img.shields.io/badge/Renderer-Vulkan-AC162C?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="Target" src="https://img.shields.io/badge/Target-R5WEA4%20(USA)-1F6FEB?style=flat-square">
   <img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-3DA639?style=flat-square">
+  <a href="https://discord.gg/2vxny2yuc9"><img alt="Join the Discord" src="https://img.shields.io/badge/Discord-Join%20us-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
 </p>
 
 > **Bring your own disc.** You need your own dump of *Silent Hill: Shattered Memories* for Wii, **USA release (`R5WEA4`, revision 0)**.
