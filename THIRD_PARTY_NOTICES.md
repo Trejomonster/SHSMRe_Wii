@@ -8,7 +8,7 @@
 | [Dolphin](https://github.com/dolphin-emu/dolphin), via [RecompCore](https://github.com/ExpansionPak/RecompCore) | GPU, audio, IOS and Wii Remote | GPL-2.0-or-later, and others listed in its `LICENSES` |
 | [nod](https://github.com/encounter/nod) | Reading disc images | MIT or Apache-2.0 |
 | [windows-rs](https://github.com/microsoft/windows-rs) | Launcher window | MIT or Apache-2.0 |
-| [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | Compiler the launcher downloads; not redistributed | Apache-2.0 with LLVM exceptions, and others |
+| [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | Compiler that builds the game on the player's PC. Releases carry the parts it needs, unmodified, with their licenses in `toolchain` | Apache-2.0 with LLVM exceptions, and others |
 
 The remaining Rust crates and their licenses are in [`launcher/LICENSES-RUST.txt`](launcher/LICENSES-RUST.txt). All license texts ship in `tools\licenses` of each release.
 

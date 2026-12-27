@@ -8,10 +8,10 @@ WBFS format.
   1. Open SHSMRe_Wii.exe
   2. In Setup, select your copy or drop it on the window.
   3. Press "Prepare & Build". The launcher checks your copy, extracts it, translates the game to C with
-     DolRecomp and compiles it for your PC. The first time it downloads the compiler (LLVM, 171 MB).
+     DolRecomp and compiles it for your PC.
   4. Press PLAY.
 
-Requires 64-bit Windows 10 or 11, a Vulkan GPU, about 7 GB of free space, and Internet the first time.
+Requires 64-bit Windows 10 or 11, a Vulkan GPU and about 7 GB of free space. No Internet needed.
 Nothing else needs to be installed except your graphics driver. Extract the whole ZIP before opening it.
 The programs are not digitally signed, so Windows does not know the publisher and may show a warning.
 Smart App Control (Windows 11), if it is on, may block the launcher or the compiled game.
@@ -44,7 +44,7 @@ If the calls sound too quiet, raise "Wiimote audio gain", here or in the options
   game\        Files extracted from your disc (do not share)
   module\      The game compiled for your PC (do not share)
   user\        Your saves, save states and settings
-  toolchain\   Downloaded compiler
+  toolchain\   Compiler (LLVM)
   build\       Temporary build files
   game.log     Log of the last session
 
@@ -60,11 +60,11 @@ Este programa no trae nada del juego. Necesitas TU copia de la edición de Wii d
   1. Abre SHSMRe_Wii.exe
   2. En Configuración, elige tu copia o arrástrala a la ventana.
   3. Pulsa "Preparar y Compilar". El launcher comprueba la copia, la extrae, traduce el juego a C con
-     DolRecomp y lo compila para tu PC. La primera vez descarga el compilador (LLVM, 171 MB).
+     DolRecomp y lo compila para tu PC.
   4. Pulsa JUGAR.
 
-Hace falta Windows 10 u 11 de 64 bits, una gráfica con Vulkan, unos 7 GB libres e Internet la primera
-vez. No hay que instalar nada más que el controlador de la gráfica. Extrae el ZIP completo antes de abrirlo.
+Hace falta Windows 10 u 11 de 64 bits, una gráfica con Vulkan y unos 7 GB libres. No necesita Internet.
+No hay que instalar nada más que el controlador de la gráfica. Extrae el ZIP completo antes de abrirlo.
 Los programas no llevan firma digital: Windows no conoce al autor y puede mostrar un aviso. El Control
 inteligente de aplicaciones (Windows 11), si está activado, puede bloquear el launcher o el juego compilado.
 Si tu antivirus nombra una amenaza, no lo desactives: comprueba que este ZIP viene de su autor y envía el
@@ -98,7 +98,7 @@ Si las llamadas se oyen bajas, sube "Ganancia audios Wiimote", ahí o en las opc
   game\        Archivos extraídos de tu disco (no los compartas)
   module\      El juego compilado para tu PC (no lo compartas)
   user\        Tus partidas, estados y ajustes
-  toolchain\   Compilador descargado
+  toolchain\   Compilador (LLVM)
   build\       Archivos temporales de la compilación
   game.log     Registro de la última sesión
 

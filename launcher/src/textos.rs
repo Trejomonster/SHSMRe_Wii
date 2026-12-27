@@ -1314,12 +1314,12 @@ textos! {
         "Disc-Extraktion",
         "ディスク展開";
     ConsTexto:
-        "Verifica tu copia legal, extrae el disco, traduce el juego con DolRecomp y lo compila para tu PC. La primera vez descarga un compilador portátil (171 MB).",
-        "Verifies your legal copy, extracts the disc, translates the game with DolRecomp and compiles it for your PC. The first time it downloads a portable compiler (171 MB).",
-        "Verifica sua cópia legal, extrai o disco, traduz o jogo com DolRecomp e o compila para o seu PC. Na primeira vez baixa um compilador portátil (171 MB).",
-        "Vérifie votre copie légale, extrait le disque, traduit le jeu avec DolRecomp et le compile pour votre PC. La première fois, un compilateur portable est téléchargé (171 Mo).",
-        "Prüft deine legale Kopie, entpackt die Disc, übersetzt das Spiel mit DolRecomp und kompiliert es für deinen PC. Beim ersten Mal wird ein portabler Compiler geladen (171 MB).",
-        "正規コピーを検証し、ディスクを展開し、DolRecomp で変換して PC 用にコンパイルします。初回のみポータブルコンパイラ (171 MB) をダウンロードします。";
+        "Verifica tu copia legal, extrae el disco, traduce el juego con DolRecomp y lo compila para tu PC.",
+        "Verifies your legal copy, extracts the disc, translates the game with DolRecomp and compiles it for your PC.",
+        "Verifica sua cópia legal, extrai o disco, traduz o jogo com DolRecomp e o compila para o seu PC.",
+        "Vérifie votre copie légale, extrait le disque, traduit le jeu avec DolRecomp et le compile pour votre PC.",
+        "Prüft deine legale Kopie, entpackt die Disc, übersetzt das Spiel mit DolRecomp und kompiliert es für deinen PC.",
+        "正規コピーを検証し、ディスクを展開し、DolRecomp で変換して PC 用にコンパイルします。";
     AbrirCarpeta:
         "Carpeta del juego",
         "Game folder",

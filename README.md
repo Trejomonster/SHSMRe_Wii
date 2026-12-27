@@ -64,7 +64,7 @@ Taken in the game with its own photo mode.
 ## Get playing
 
 1. Download `SHSMRe_Wii.zip` from [Releases](../../releases/latest) and extract all of it.
-2. Open **`SHSMRe_Wii.exe`**. Nothing else needs installing; the first build downloads its compiler (171 MB).
+2. Open **`SHSMRe_Wii.exe`**. Nothing else needs installing.
 3. In **Setup**, select your own copy in **WBFS** format, or drop it on the window.
 4. Press **Prepare & Build**. The launcher verifies the SHA-256 of the disc's files, extracts them and builds the game.
 5. Press **PLAY**.

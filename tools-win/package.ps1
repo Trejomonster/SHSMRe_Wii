@@ -30,7 +30,8 @@ $h = "$Salida\tools"
 if (Test-Path $h) { Remove-Item -Recurse -Force $h }
 New-Item -ItemType Directory -Force "$h\template\module-template", "$h\template\StaticRecomp", "$h\template\GXRuntime\src\core", "$h\profile\textures\R5WEA4", "$h\licenses" | Out-Null
 Copy-Item build\launcher-target\release\SHSMRe_Wii.exe $Salida -Force
-Copy-Item launcher\README.txt $Salida -Force
+Copy-Item launcher\README.txt, recomplauncher.json $Salida -Force
+Correr 'compilador' { & "$PSScriptRoot\toolchain.ps1" -Destino "$Salida\toolchain" }
 # El de la carpeta del proyecto, que juega con las partidas de siempre.
 try { Copy-Item build\launcher-target\release\SHSMRe_Wii.exe . -Force } catch { Write-Warning 'El launcher del proyecto esta abierto: cierralo y repite para actualizarlo.' }
 Copy-Item lib\DolRecomp\build\dolrecomp.exe, lib\ModernGekko\build-release\moderngekko-run.exe $h
@@ -65,7 +66,7 @@ $m = Get-ChildItem -Recurse -File $h, "$Salida\SHSMRe_Wii.exe" | Measure-Object 
 # El .zip lleva solo lo que se reparte: si se ha jugado desde esa carpeta, ni juego ni partidas entran.
 $zip = "$Salida.zip"; $carpeta = Split-Path -Leaf $Salida
 if (Test-Path "$zip.new") { Remove-Item "$zip.new" }
-& "$env:SystemRoot\System32\tar.exe" --format zip -cf "$zip.new" -C (Split-Path $Salida) "$carpeta/SHSMRe_Wii.exe" "$carpeta/README.txt" "$carpeta/tools"
+& "$env:SystemRoot\System32\tar.exe" --format zip -cf "$zip.new" -C (Split-Path $Salida) "$carpeta/SHSMRe_Wii.exe" "$carpeta/README.txt" "$carpeta/recomplauncher.json" "$carpeta/tools" "$carpeta/toolchain"
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el .zip' }
 Move-Item -Force "$zip.new" $zip
 "{0}: {1:N1} MB" -f $zip, ((Get-Item $zip).Length / 1MB)
