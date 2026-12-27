@@ -14,6 +14,10 @@
   <a href="https://discord.gg/2vxny2yuc9"><img alt="Join the Discord" src="https://img.shields.io/badge/Discord-Join%20us-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
 </p>
 
+<p align="center">
+  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
 > **Bring your own disc.** You need your own dump of *Silent Hill: Shattered Memories* for Wii, **USA release (`R5WEA4`, revision 0)**.
 > This repository ships **no disc image, no game code, no game assets and no compiled game**, and does not help you obtain them. Everything game-specific is generated on your PC from your own copy.
 

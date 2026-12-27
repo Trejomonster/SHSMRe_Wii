@@ -14,6 +14,10 @@
   <a href="https://discord.gg/2vxny2yuc9"><img alt="Entra en el Discord" src="https://img.shields.io/badge/Discord-%C3%9Anete-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
 </p>
 
+<p align="center">
+  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
 > **Trae tu propia copia del disco.** Necesitas tu propio volcado de *Silent Hill: Shattered Memories* para Wii, **edición USA (`R5WEA4`, revisión 0)**.
 > Este repositorio **no incluye imágenes de disco, código del juego, assets ni el juego compilado**, y tampoco facilita obtenerlos. Todo lo específico del juego se genera en tu PC a partir de tu propia copia.
 
