@@ -1,0 +1,181 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "SHSMRe_Wii",
+  "repo": "Trejomonster/SHSMRe_Wii",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of the USA Wii release (R5WEA4), in WBFS format.",
+      "help": "Every file in it is checked before the game is built.",
+      "formats": [{ "type": "file", "extensions": ["wbfs"] }],
+      "check": { "ids": ["R5WEA4"] }
+    }
+  ],
+  "prepare": {
+    "program": ["SHSMRe_Wii.exe"],
+    "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
+    "label": "Extracts your copy and builds the game for your PC",
+    "done": ["{data}/module/gR5WEA4_recomp.dll", "{data}/module/stamp.txt", "{data}/game/verified.txt"],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": ["SHSMRe_Wii.exe"],
+    "args": ["--play", "--data", "{data}"],
+    "opens": "game"
+  },
+  "saves": ["{data}/user/Wii/title/00010000/52355745/data", "{data}/user/config.ini", "{data}/user/Config/Keyboard.ini"],
+  "folders": {
+    "game": [{ "path": "{data}/game" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "photos": [{ "path": "{data}/photos" }],
+    "states": [{ "path": "{data}/user/StateSaves" }]
+  },
+  "config": [
+    { "id": "main", "format": "ini", "file": [{ "path": "{data}/user/config.ini" }] },
+    { "id": "graphics", "format": "ini", "file": [{ "path": "{data}/user/Config/GFX.ini" }] },
+    { "id": "sound", "format": "ini", "file": [{ "path": "{data}/user/Config/Dolphin.ini" }] }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen", "label": "Window Mode", "group": "Picture",
+      "choices": [
+        { "label": "Windowed", "set": { "Video/fullscreen": "false" } },
+        { "label": "Full screen", "set": { "Video/fullscreen": "true" } }
+      ],
+      "defaults": { "Video/fullscreen": "false" }
+    },
+    {
+      "id": "aspect", "label": "Aspect Ratio", "group": "Picture",
+      "help": "Shows more of the scene without stretching the picture.",
+      "choices": [
+        { "label": "16:9", "set": { "Video/aspect": "16:9" } },
+        { "label": "16:10", "set": { "Video/aspect": "16:10" } },
+        { "label": "21:9", "set": { "Video/aspect": "21:9" } },
+        { "label": "32:9", "set": { "Video/aspect": "32:9" } }
+      ],
+      "defaults": { "Video/aspect": "16:9" }
+    },
+    {
+      "id": "scale", "label": "Render Scale (%)", "group": "Picture",
+      "help": "Higher is sharper and heavier on the graphics card. 100 is your screen's own resolution.",
+      "slider": { "key": "Video/render_scale", "min": 50, "max": 200, "step": 5, "format": "%.0f" },
+      "defaults": { "Video/render_scale": "100" }
+    },
+    {
+      "id": "fps", "label": "Frame Rate Limit", "group": "Picture",
+      "help": "The game keeps its original speed at any frame rate.",
+      "slider": { "key": "Video/fps_limit", "min": 60, "max": 240, "step": 1, "format": "%.0f" },
+      "defaults": { "Video/fps_limit": "60" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Picture", "in": "graphics",
+      "choices": [
+        { "label": "Off", "set": { "Hardware/VSync": "False" } },
+        { "label": "On", "set": { "Hardware/VSync": "True" } }
+      ],
+      "defaults": { "Hardware/VSync": "False" }
+    },
+    {
+      "id": "msaa", "label": "Anti-aliasing (MSAA 4x)", "group": "Picture", "in": "graphics",
+      "help": "Smooths the edges of objects.",
+      "choices": [
+        { "label": "Off", "set": { "Settings/MSAA": "1" } },
+        { "label": "On", "set": { "Settings/MSAA": "4" } }
+      ],
+      "defaults": { "Settings/MSAA": "1" }
+    },
+    {
+      "id": "anisotropic", "label": "Texture Filtering (16x)", "group": "Picture", "in": "graphics",
+      "help": "Keeps textures sharp when seen at an angle.",
+      "choices": [
+        { "label": "Off", "set": { "Enhancements/MaxAnisotropy": "-1" } },
+        { "label": "On", "set": { "Enhancements/MaxAnisotropy": "4" } }
+      ],
+      "defaults": { "Enhancements/MaxAnisotropy": "4" }
+    },
+    {
+      "id": "fov", "label": "Field of View", "group": "Picture",
+      "help": "Degrees added to the original view.",
+      "slider": { "key": "Video/fov", "min": -20, "max": 40, "step": 1, "format": "%.0f" },
+      "defaults": { "Video/fov": "0" }
+    },
+    {
+      "id": "static", "label": "Static Filter (%)", "group": "Picture",
+      "help": "The film grain of the original. 0 removes it.",
+      "slider": { "key": "Video/static", "min": 0, "max": 100, "step": 1, "format": "%.0f" },
+      "defaults": { "Video/static": "100" }
+    },
+    {
+      "id": "language", "label": "Language", "group": "Game",
+      "choices": [
+        { "label": "English", "set": { "Video/language": "en" } },
+        { "label": "Español", "set": { "Video/language": "es" } },
+        { "label": "Français", "set": { "Video/language": "fr" } }
+      ],
+      "defaults": { "Video/language": "en" }
+    },
+    {
+      "id": "cursor_keyboard", "label": "Hide Cursor (Keyboard and Mouse)", "group": "Game",
+      "help": "Only the circle shown with Harry; the eye stays.",
+      "choices": [
+        { "label": "Off", "set": { "Video/hide_cursor_keyboard": "false" } },
+        { "label": "On", "set": { "Video/hide_cursor_keyboard": "true" } }
+      ],
+      "defaults": { "Video/hide_cursor_keyboard": "false" }
+    },
+    {
+      "id": "cursor_gamepad", "label": "Hide Cursor (Controller)", "group": "Game",
+      "help": "Only the circle shown with Harry; the eye stays.",
+      "choices": [
+        { "label": "Off", "set": { "Video/hide_cursor_gamepad": "false" } },
+        { "label": "On", "set": { "Video/hide_cursor_gamepad": "true" } }
+      ],
+      "defaults": { "Video/hide_cursor_gamepad": "true" }
+    },
+    {
+      "id": "intros", "label": "Startup Screens", "group": "Game",
+      "help": "The logos and warnings before the main menu.",
+      "choices": [
+        { "label": "Show", "set": { "Video/intro_nintendo": "true", "Video/intro_warnings": "true", "Video/intro_developers": "true" } },
+        { "label": "Skip", "set": { "Video/intro_nintendo": "false", "Video/intro_warnings": "false", "Video/intro_developers": "false" } }
+      ],
+      "defaults": { "Video/intro_nintendo": "true", "Video/intro_warnings": "true", "Video/intro_developers": "true" }
+    },
+    {
+      "id": "volume", "label": "Volume (%)", "group": "Sound", "in": "sound",
+      "slider": { "key": "DSP/Volume", "min": 0, "max": 100, "step": 1, "format": "%.0f" },
+      "defaults": { "DSP/Volume": "100" }
+    },
+    {
+      "id": "wiimote_volume", "label": "Wiimote Volume (%)", "group": "Sound", "in": "sound",
+      "help": "What the Wii Remote's speaker played, like phone calls.",
+      "slider": { "key": "DSP/WiimoteVolume", "min": 0, "max": 100, "step": 1, "format": "%.0f" },
+      "defaults": { "DSP/WiimoteVolume": "100" }
+    },
+    {
+      "id": "wiimote_gain", "label": "Wiimote Audio Gain (%)", "group": "Sound", "in": "sound",
+      "help": "Raise it if calls are too quiet.",
+      "slider": { "key": "DSP/WiimoteGain", "min": 0, "max": 800, "step": 25, "format": "%.0f" },
+      "defaults": { "DSP/WiimoteGain": "0" }
+    }
+  ],
+  "actions": [
+    { "id": "photos", "label": "Open Photos", "help": "Pictures taken in Photo Mode.", "open": "photos" },
+    { "id": "states", "label": "Open Saved States", "help": "Made with F5. They are not part of the save backups.", "open": "states" }
+  ],
+  "exit_codes": {
+    "20": "The game isn't built yet, or its files changed. Set it up again on its page.",
+    "21": "Your graphics card doesn't offer Vulkan. Install its driver (NVIDIA, AMD or Intel) to play.",
+    "22": "The game couldn't be opened. The reason is in its log."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.0" } },
+    "minimum": {
+      "os": "64-bit Windows 10 or 11",
+      "gpu": "A Vulkan GPU with current drivers",
+      "storage": "About 7 GB"
+    },
+    "recommended": { "cpu": "A CPU with AVX2", "cpu_features": ["avx2"] }
+  }
+}

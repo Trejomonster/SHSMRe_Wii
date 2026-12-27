@@ -33,6 +33,7 @@ The release engine is also optimised with a PGO profile (`profiles/engine.pgd`) 
 | Game patches | `translate.ps1`, `build-module.ps1` |
 | Translator (`lib/DolRecomp`) | `ninja -C lib/DolRecomp/build dolrecomp`, then as above |
 | Launcher texts | `launcher-texts.py` |
+| Options of the launcher | also `recomplauncher.json`, which describes the same keys |
 | Launcher | `cargo test` and `cargo build --release` in `launcher/` |
 
 `translate.ps1` and `build-module.ps1` expect the extracted disc in `extracted\SHSM`, and LLVM 20 in `extern\llvm`.
