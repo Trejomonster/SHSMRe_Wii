@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone)]
 pub struct Rutas {
     pub raiz: PathBuf,
+    /// Dentro de `raiz`, la carpeta de todo lo que se escribe (--data). Vacia, `raiz` misma.
+    pub datos: &'static str,
     /// Dentro del proyecto (con `lib/ModernGekko`) se usan sus carpetas, y con ellas las partidas de siempre.
     pub desarrollo: bool,
     /// dolrecomp.exe
@@ -42,6 +44,7 @@ impl Rutas {
         if raiz.join("lib/ModernGekko/build-release/moderngekko-run.exe").exists() {
             Rutas {
                 raiz,
+                datos: "",
                 desarrollo: true,
                 traductor: "lib/DolRecomp/build/dolrecomp.exe",
                 motor: "lib/ModernGekko/build-release/moderngekko-run.exe",
@@ -57,6 +60,7 @@ impl Rutas {
         } else {
             Rutas {
                 raiz,
+                datos: "",
                 desarrollo: false,
                 traductor: "tools/dolrecomp.exe",
                 motor: "tools/moderngekko-run.exe",
@@ -72,8 +76,42 @@ impl Rutas {
         }
     }
 
+    /// Con todo lo que se escribe en `datos`, que tiene que estar dentro de la carpeta del launcher: las
+    /// herramientas reciben rutas relativas.
+    pub fn con_datos(self, datos: &Path) -> Option<Self> {
+        let _ = std::fs::create_dir_all(datos);
+        let (raiz, datos) = (self.raiz.canonicalize().ok()?, datos.canonicalize().ok()?);
+        let d = datos.strip_prefix(&raiz).ok()?.to_str()?.replace('\\', "/");
+        if d.is_empty() { return None; }
+        let en = |f: &str| -> &'static str { Box::leak(format!("{d}/{f}").into_boxed_str()) };
+        Some(Rutas { juego: en("game"), modulo: en("module"), obra: en("build"), usuario: en("user"), datos: Box::leak(d.clone().into_boxed_str()), desarrollo: false, ..self })
+    }
+
     pub fn a(&self, relativa: &str) -> PathBuf { self.raiz.join(relativa) }
     pub fn dll(&self) -> PathBuf { self.a(self.modulo).join(DLL) }
-    pub fn registro(&self) -> PathBuf { self.raiz.join("game.log") }
-    pub fn ajustes(&self) -> PathBuf { self.raiz.join("launcher.ini") }
+    pub fn registro(&self) -> PathBuf {
+        if self.datos.is_empty() { self.raiz.join("game.log") } else { self.a(self.datos).join("logs/game.log") }
+    }
+    pub fn ajustes(&self) -> PathBuf { self.a(self.datos).join("launcher.ini") }
+    /// Donde deja el juego las fotos. Sin --data, en Imagenes.
+    pub fn fotos(&self) -> Option<PathBuf> { (!self.datos.is_empty()).then(|| self.a(self.datos).join("photos")) }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    #[test]
+    fn datos_aparte() {
+        let raiz = std::env::temp_dir().join(format!("shsmre-rutas-{}", std::process::id()));
+        std::fs::create_dir_all(&raiz).unwrap();
+        let r = Rutas::en(&raiz);
+        assert_eq!((r.registro(), r.ajustes(), r.fotos()), (raiz.join("game.log"), raiz.join("launcher.ini"), None));
+        // Fuera de la carpeta del launcher, o ella misma, no vale.
+        assert!(r.clone().con_datos(&std::env::temp_dir()).is_none() && r.clone().con_datos(&raiz).is_none());
+        let d = r.con_datos(&raiz.join("recompdata")).unwrap();
+        assert_eq!((d.juego, d.modulo, d.obra, d.usuario), ("recompdata/game", "recompdata/module", "recompdata/build", "recompdata/user"));
+        assert_eq!((d.compilador, d.motor), ("toolchain", "tools/moderngekko-run.exe"));
+        assert_eq!(d.ajustes(), raiz.join("recompdata").join("launcher.ini"));
+        std::fs::remove_dir_all(&raiz).unwrap();
+    }
 }

@@ -1,7 +1,7 @@
 //! Lo que se le pregunta o se le pide a Windows.
 
 use crate::{canal::{Aviso, Canal}, frase, rutas::{Rutas, DLL}, textos::{t, Frase, T}};
-use std::{ffi::c_void, fs::File, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Command, Stdio}, thread};
+use std::{ffi::c_void, fs::File, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, thread};
 use windows::{
     core::{w, Interface, Result as Win, HSTRING, PCWSTR, PWSTR},
     Win32::{
@@ -169,24 +169,34 @@ pub fn atajo() -> Win<()> {
     }
 }
 
-/// Abre el juego y avisa cuando se cierra. Vive por su cuenta: cerrar el launcher no lo cierra.
-pub fn jugar(r: &Rutas, consola: bool, c: &Canal) -> Result<(), Frase> {
+/// Abre el juego. Vive por su cuenta: cerrar el launcher no lo cierra.
+pub fn arrancar(r: &Rutas, consola: bool) -> Result<Child, Frase> {
     let mut o = Command::new(r.a(r.motor));
     o.current_dir(&r.raiz);
     o.args(["--game", r.juego, "--module", &format!("{}/{DLL}", r.modulo), "--user-dir", r.usuario, "--graphics", "Vulkan"]);
     // Si se cambian las teclas dentro del juego, es este programa quien las dibuja (game_settings.cpp).
     if let Ok(yo) = std::env::current_exe() { o.env("SHSMRE_LAUNCHER", yo); }
+    if let Some(f) = r.fotos() {
+        let _ = std::fs::create_dir_all(&f);
+        o.env("SHSMRE_PHOTOS", f);
+    }
     if consola {
         o.creation_flags(CREATE_NEW_CONSOLE.0);
     } else {
         o.creation_flags(CREATE_NO_WINDOW.0).stdin(Stdio::null());
+        if let Some(p) = r.registro().parent() { let _ = std::fs::create_dir_all(p); }
         if let Ok(f) = File::create(r.registro()) {
             if let Ok(g) = f.try_clone() {
                 o.stdout(g).stderr(f);
             }
         }
     }
-    let mut h = o.spawn().map_err(|e| frase!(NoArranca, e))?;
+    o.spawn().map_err(|e| frase!(NoArranca, e))
+}
+
+/// Lo abre y avisa cuando se cierra.
+pub fn jugar(r: &Rutas, consola: bool, c: &Canal) -> Result<(), Frase> {
+    let mut h = arrancar(r, consola)?;
     let c = c.clone();
     thread::spawn(move || {
         let codigo = h.wait().ok().and_then(|s| s.code()).unwrap_or(0);

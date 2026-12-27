@@ -9528,10 +9528,10 @@ index 0000000000..efe1506224
 +}  // namespace PerformancePanel
 diff --git a/Source/Core/VideoCommon/PhotoMode.cpp b/Source/Core/VideoCommon/PhotoMode.cpp
 new file mode 100644
-index 0000000000..8e0526fa9e
+index 0000000000..d0e641c6cb
 --- /dev/null
 +++ b/Source/Core/VideoCommon/PhotoMode.cpp
-@@ -0,0 +1,1629 @@
+@@ -0,0 +1,1632 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "VideoCommon/PhotoMode.h"
@@ -10922,6 +10922,9 @@ index 0000000000..8e0526fa9e
 +fs::path GetFolder()
 +{
 +#ifdef _WIN32
++  // From the launcher, when another launcher keeps everything of the game in one folder.
++  if (const wchar_t* const chosen = _wgetenv(L"SHSMRE_PHOTOS"); chosen && *chosen)
++    return chosen;
 +  // Tests don't leave anything among the pictures of the player.
 +  if (!Unified::IsVirtualInputOnly())
 +  {

@@ -6,12 +6,17 @@
 //!   --construir RUTA [--desde-cero]   hace todo el proceso
 //!   --teclas USUARIO            pone las teclas y sus iconos en esa carpeta de usuario
 //!   --carpeta CARPETA           trabaja en otra carpeta que la del .exe
+//! Para otros launchers (externo.rs):
+//!   --prepare [--game=RUTA]     construye el juego si hace falta, con lineas "progress 0.4 Texto"
+//!   --play                      abre el juego sin esta ventana y espera a que se cierre
+//!   --data CARPETA              guarda ahi todo lo que se escribe; por defecto, RECOMPLAUNCHER_DATA
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cambios;
 mod canal;
 mod construir;
 mod dibujo;
+mod externo;
 mod huellas;
 mod interfaz;
 mod juego;
@@ -36,23 +41,40 @@ pub fn poner_idioma(i: usize) { IDIOMA.store(i, Ordering::Relaxed) }
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let tras = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
+    let hay = |n: &str| args.iter().any(|a| a == n);
     let r = match tras("--carpeta") {
         Some(c) => rutas::Rutas::en(&std::fs::canonicalize(&c).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").into()).unwrap_or(PathBuf::from(c))),
         None => rutas::Rutas::nuevas(),
     };
     let mut r = r;
+    if let Some(d) = tras("--data") {
+        match r.con_datos(d.as_ref()) {
+            Some(x) => r = x,
+            None => {
+                println!("--data must be a folder inside the one of this program: {d}");
+                std::process::exit(2);
+            }
+        }
+    } else if let Some(x) = std::env::var_os("RECOMPLAUNCHER_DATA").and_then(|d| r.clone().con_datos(d.as_ref())) {
+        r = x;
+    }
     poner_idioma(perfil::idioma_elegido(&r));
-    let codigo = if args.iter().any(|a| a == "--vulkan") {
+    let codigo = if hay("--vulkan") {
         sistema::mirar_vulkan()
     } else if let Some(u) = tras("--teclas") {
         // Para las carpetas de prueba y las del proyecto. Las teclas que ya tengan se quedan.
         r.usuario = Box::leak(std::path::absolute(&u).map_or(u, |p| p.to_string_lossy().into_owned()).into_boxed_str());
         if let Some(i) = tras("--idioma").and_then(|i| textos::IDIOMAS.iter().position(|x| x.0 == i)) { poner_idioma(i); }
         teclado::instalar(&r, &teclado::Teclas::leer(&r)).map_or_else(|f| consola::error(&f), |_| 0)
+    } else if hay("--prepare") {
+        let junto = args.iter().find_map(|a| a.strip_prefix("--game=")).map(str::to_string);
+        externo::preparar(&r, junto.or(tras("--game")).map(PathBuf::from))
+    } else if hay("--play") {
+        externo::jugar(&r)
     } else if let Some(c) = tras("--verificar") {
         consola::verificar(c.as_ref())
     } else if let Some(c) = tras("--construir") {
-        consola::construir(&r, c.as_ref(), args.iter().any(|a| a == "--desde-cero"))
+        consola::construir(&r, c.as_ref(), hay("--desde-cero"))
     } else {
         // --pagina sirve para las capturas de prueba.
         let p = match tras("--pagina").as_deref() {

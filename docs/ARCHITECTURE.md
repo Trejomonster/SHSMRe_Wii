@@ -12,7 +12,7 @@ Source comments and script output are in Spanish; file and symbol names below ar
 | Register promotion | `dolrecomp --locals` | same |
 | C → DLL | `tools-win/build-module.ps1` | `construir.rs` |
 
-The output is 10,200 functions in about 420 C files, built with Clang for `x86-64-v3` (`x86-64` on CPUs without AVX2) and the profile in `profiles/launcher.profdata`. The launcher downloads a pinned [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) and rebuilds only when its recipe (`receta()`) changes.
+The output is 10,200 functions in about 420 C files, built with Clang for `x86-64-v3` (`x86-64` on CPUs without AVX2) and the profile in `profiles/launcher.profdata`. Releases carry the needed parts of a pinned [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) in `toolchain` (`toolchain.ps1`); a launcher without it downloads the same one. It rebuilds only when its recipe (`receta()`) changes.
 
 A game patch is `(address, original instruction, original C, new C)`. It fails loudly if the translator's output no longer matches.
 
@@ -72,3 +72,13 @@ Command line: `--construir FOLDER [--desde-cero]` builds without a window, `--ve
 ## Icons
 
 Button art in `profiles/textures` replaces the game's by texture hash, with one variant per device (`@ps`, `@xbox`, `@nintendo`, `@teclado`). The phone keypad includes original artwork, so only our transparent buttons (`profiles/phone`) are distributed; the launcher composites them over the texture from the user's disc.
+
+## Other launchers
+
+`recomplauncher.json` lets [RecompLauncher](https://github.com/elripalda/RecompLauncher) and compatible launchers set the game up without this one's window. `externo.rs` implements what it calls; without these arguments nothing changes.
+
+| Argument | |
+| --- | --- |
+| `--prepare [--game=<copy.wbfs>]` | Builds if needed, printing `progress 0.4 Text`. Without a copy it reuses the extracted disc |
+| `--play` | Opens the game with no window of its own and returns its exit code |
+| `--data <folder>` | Keeps everything it writes there, photos included. It must be inside the program's folder. Default: `RECOMPLAUNCHER_DATA` |

@@ -209,6 +209,8 @@ fn compilador(r: &Rutas, c: &Canal) -> Result<(), Frase> {
     if destino.join("bin/clang.exe").exists() && destino.join("bin/ld.lld.exe").exists() {
         return Ok(());
     }
+    // Viene en el paquete. Descargarlo es solo para quien use el launcher por su cuenta con una copia sin el.
+    if std::env::var_os("RECOMPLAUNCHER").is_some() { return Err(frase!(FaltaHerramienta, r.compilador)); }
     let obra = r.a(r.obra);
     let zip = obra.join("toolchain.zip");
     let correcto = || {
