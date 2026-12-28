@@ -10,9 +10,158 @@ pub const CONSTANTES: &[(u32, &str, i32, i32)] = &[
 
 /// Direccion, instruccion original, C original y C nuevo.
 pub const CODIGO: &[(u32, &str, &str, &str)] = &[
+    (0x80071718, "lfs     f0, 44(r1)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define NUMERO(a) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, (a))))
+        const f64 dx = NUMERO(ea) - NUMERO(ea + 12), dy = NUMERO(ea + 4) - NUMERO(ea + 16), dz = NUMERO(ea + 8) - NUMERO(ea + 20);
+        const f64 lejos = sqrt(dx * dx + dy * dy + dz * dz), tiempo = NUMERO(0x80491B40u);
+        if (lejos > 0.01 && tiempo >= 0 && tiempo < 1) {
+            const f64 meta = 1 / lejos, ritmo = 10, antes = NUMERO(0x800023E0u), rapidez = NUMERO(0x800023E4u);
+            f64 ahora = meta, corre = 0;
+            if (antes > 0.001 && antes < 100) {
+                const f64 falta = antes - meta, paso = (rapidez + ritmo * falta) * tiempo, queda = exp(-ritmo * tiempo);
+                ahora = meta + (falta + paso) * queda;
+                corre = (rapidez - ritmo * paso) * queda;
+                if (!(ahora > 0.001 && ahora < 100)) { ahora = meta; corre = 0; }
+            }
+            mem_write32(ctx, 0x800023E0u, dolrecomp_f32_to_bits(ahora));
+            mem_write32(ctx, 0x800023E4u, dolrecomp_f32_to_bits(corre));
+            const f64 parte = meta / ahora;
+            mem_write32(ctx, ea, dolrecomp_f32_to_bits(NUMERO(ea + 12) + dx * parte));
+            mem_write32(ctx, ea + 4, dolrecomp_f32_to_bits(NUMERO(ea + 16) + dy * parte));
+            mem_write32(ctx, ea + 8, dolrecomp_f32_to_bits(NUMERO(ea + 20) + dz * parte));
+        }
+#undef NUMERO
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#),
+    (0x80279A90, "lhz     r6, 4(r8)", r#"ctx->gpr[6] = mem_read16(ctx, ea);"#, r#"ctx->gpr[6] = mem_read32(ctx, 0x800023E8u) && ctx->gpr[9] - ctx->gpr[0] >= 24 ? 0 : mem_read16(ctx, ea);"#),
+    (0x80279AB4, "fsubs   f0, f0, f4", r#"ppc_fsubs(ctx, 0, 0, 4);"#, r#"ppc_fsubs(ctx, 0, 0, 4);
+        if (mem_read32(ctx, 0x800023E8u)) {
+            const u32 fino = ctx->gpr[8] - 8 * ((ctx->gpr[9] - ctx->gpr[0]) / 12) + 16;
+            if (mem_read16(ctx, fino + 4)) ctx->ps[0].fpr += (mem_read16(ctx, fino + 0) + 0.5) / 512 - 0.5;
+        }"#),
+    (0x80279AD4, "fsubs   f0, f0, f4", r#"ppc_fsubs(ctx, 0, 0, 4);"#, r#"ppc_fsubs(ctx, 0, 0, 4);
+        if (mem_read32(ctx, 0x800023E8u)) {
+            const u32 fino = ctx->gpr[8] - 8 * ((ctx->gpr[9] - ctx->gpr[0]) / 12) + 16;
+            if (mem_read16(ctx, fino + 4)) ctx->ps[0].fpr += (mem_read16(ctx, fino + 2) + 0.5) / 512 - 0.5;
+        }"#),
+    (0x80009870, "fctiwz    f1, f31", r#"{ u64 result; if (ppc_fctiw(ctx, ctx->ps[31].fpr, true, &result))"#, r#"{
+            const u32 sitio = 0x800023F0u + (ctx->gpr[30] - 0x804576A0u) / 100 * 8;
+            mem_write32(ctx, sitio, dolrecomp_f32_to_bits(ctx->ps[31].fpr));
+            mem_write32(ctx, sitio + 4, dolrecomp_f32_to_bits(ctx->ps[30].fpr));
+        }
+        { u64 result; if (ppc_fctiw(ctx, ctx->ps[31].fpr, true, &result))"#),
+    (0x80009C5C, "fsubs   f2, f0, f3", r#"ppc_fsubs(ctx, 2, 0, 3);"#, r#"ppc_fsubs(ctx, 2, 0, 3);
+        {
+            const f64 pixel = ctx->ps[2].fpr;
+            const f64 exacto = dolrecomp_f32_from_bits(mem_read32(ctx, 0x800023F0u + (ctx->gpr[29] - 0x804576A0u) / 100 * 8 + 0));
+            if (exacto > pixel && exacto < pixel + 1) ctx->ps[2].fpr = exacto;
+        }"#),
+    (0x80009C8C, "fsubs   f1, f1, f3", r#"ppc_fsubs(ctx, 1, 1, 3);"#, r#"ppc_fsubs(ctx, 1, 1, 3);
+        {
+            const f64 pixel = ctx->ps[1].fpr;
+            const f64 exacto = dolrecomp_f32_from_bits(mem_read32(ctx, 0x800023F0u + (ctx->gpr[29] - 0x804576A0u) / 100 * 8 + 4));
+            if (exacto > pixel && exacto < pixel + 1) ctx->ps[1].fpr = exacto;
+        }"#),
+    (0x80041110, "fadds   f1, f1, f2", r#"ppc_fadds(ctx, 1, 1, 2);"#, r#"ppc_fadds(ctx, 1, 1, 2);
+        {
+#define LADO(r, o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[r] + (o))))
+            const f64 largo = (LADO(28, 0) * LADO(28, 0) + LADO(28, 4) * LADO(28, 4) + LADO(28, 8) * LADO(28, 8)) *
+                              (LADO(29, 0) * LADO(29, 0) + LADO(29, 4) * LADO(29, 4) + LADO(29, 8) * LADO(29, 8));
+            if (largo > 0) ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / sqrt(largo));
+#undef LADO
+        }"#),
+    (0x8004136C, "fadds   f1, f1, f2", r#"ppc_fadds(ctx, 1, 1, 2);"#, r#"ppc_fadds(ctx, 1, 1, 2);
+        {
+#define LADO(r, o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[r] + (o))))
+            const f64 largo = (LADO(29, 0) * LADO(29, 0) + LADO(29, 4) * LADO(29, 4) + LADO(29, 8) * LADO(29, 8)) *
+                              (LADO(28, 0) * LADO(28, 0) + LADO(28, 4) * LADO(28, 4) + LADO(28, 8) * LADO(28, 8));
+            if (largo > 0) ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / sqrt(largo));
+#undef LADO
+        }"#),
+    (0x8004F57C, "fadds   f1, f1, f2", r#"ppc_fadds(ctx, 1, 1, 2);"#, r#"ppc_fadds(ctx, 1, 1, 2);
+        {
+#define LADO(r, o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[r] + (o))))
+            const f64 largo = (LADO(29, 0) * LADO(29, 0) + LADO(29, 4) * LADO(29, 4) + LADO(29, 8) * LADO(29, 8)) *
+                              (LADO(28, 0) * LADO(28, 0) + LADO(28, 4) * LADO(28, 4) + LADO(28, 8) * LADO(28, 8));
+            if (largo > 0) ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / sqrt(largo));
+#undef LADO
+        }"#),
+    (0x80061780, "fadds   f1, f1, f2", r#"ppc_fadds(ctx, 1, 1, 2);"#, r#"ppc_fadds(ctx, 1, 1, 2);
+        {
+#define LADO(r, o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[r] + (o))))
+            const f64 largo = (LADO(31, 0) * LADO(31, 0) + LADO(31, 4) * LADO(31, 4) + LADO(31, 8) * LADO(31, 8)) *
+                              (LADO(30, 0) * LADO(30, 0) + LADO(30, 4) * LADO(30, 4) + LADO(30, 8) * LADO(30, 8));
+            if (largo > 0) ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / sqrt(largo));
+#undef LADO
+        }"#),
+    (0x80061E64, "fadds   f1, f1, f2", r#"ppc_fadds(ctx, 1, 1, 2);"#, r#"ppc_fadds(ctx, 1, 1, 2);
+        {
+#define LADO(r, o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[r] + (o))))
+            const f64 largo = (LADO(29, 0) * LADO(29, 0) + LADO(29, 4) * LADO(29, 4) + LADO(29, 8) * LADO(29, 8)) *
+                              (LADO(30, 0) * LADO(30, 0) + LADO(30, 4) * LADO(30, 4) + LADO(30, 8) * LADO(30, 8));
+            if (largo > 0) ctx->ps[1].fpr = (f32)(ctx->ps[1].fpr / sqrt(largo));
+#undef LADO
+        }"#),
     (0x801CA250, "stwu     r1, -80(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-80);"#, r#"if (ppc_native_inflate_fast(ctx, 0x80429750u)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-80);"#),
     (0x801C9624, "stwu     r1, -32(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-32);"#, r#"if (ppc_native_adler32(ctx)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-32);"#),
     (0x801CC2D0, "stwu     r1, -160(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-160);"#, r#"if (ppc_native_inflate_table(ctx)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-160);"#),
+    (0x802B37B8, "stwu     r1, -32(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-32);"#, r#"const u32 marca = mem_read32(ctx, 0x80002430u) + 1; mem_write32(ctx, 0x80002430u, marca); if (marca & 63) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-32);"#),
+    (0x800BC918, "mtctr    r26", r#"ctx->ctr = ctx->gpr[26];"#, r#"ctx->ctr = ctx->gpr[26];
+        if ((s32)ctx->gpr[26] > 1 && ppc_flat_is_ram(ctx->gpr[28]) &&
+            ppc_flat_is_ram(ctx->gpr[28] + ctx->gpr[27] * ctx->gpr[26] + 12)) {
+            const float plano[4] = {(float)ctx->ps[6].fpr, (float)ctx->ps[4].fpr, (float)ctx->ps[8].fpr, (float)ctx->ps[3].fpr};
+            const float cerca = (float)ctx->ps[1].fpr;
+            const u8* sitio = ppc_flat_pointer(ctx, ctx->gpr[28]);
+            const u32 ancho = ctx->gpr[27], todos = ctx->gpr[26] - 1;
+            u32 detras = 0, encima = 0;
+            for (u32 i = 0; i < todos; ++i, sitio += ancho) {
+                u32 n[3]; float v[3];
+                memcpy(n, sitio, 12);
+                for (u32 k = 0; k < 3; ++k) n[k] = __builtin_bswap32(n[k]);
+                memcpy(v, n, 12);
+                const float lejos = plano[3] + (plano[2] * v[2] + (plano[0] * v[0] + plano[1] * v[1]));
+                const u32 pegado = lejos * lejos < cerca;
+                encima += pegado; detras += !pegado & (lejos <= 0.0f);
+            }
+            ctx->gpr[6] += encima; ctx->gpr[4] += detras; ctx->gpr[5] += todos - encima - detras;
+            ctx->gpr[28] += ancho * todos; ctx->ctr = 1; ctx->downcount -= 10 * (s64)todos;
+        }"#),
+    (0x800BC9CC, "or   r4, r28, r28", r#"ctx->gpr[4] = ctx->gpr[28] | ctx->gpr[28];"#, r#"const s32 faltan = (s32)ctx->gpr[26] - (s32)ctx->gpr[23] - 1;
+        if (faltan > 0 && ppc_flat_is_ram(ctx->gpr[28]) && ppc_flat_is_ram(ctx->gpr[28] + ctx->gpr[27] * (faltan + 1) + 12) &&
+            ppc_flat_is_ram(ctx->gpr[25]) && ppc_flat_is_ram(ctx->gpr[25] + 4 * (faltan + 1)) &&
+            ppc_flat_is_ram(ctx->gpr[29]) && ppc_flat_is_ram(ctx->gpr[30])) {
+            typedef float cuatro __attribute__((vector_size(16)));
+            cuatro uno[4], otro[4];
+            for (u32 i = 0; i < 16; ++i) {
+                uno[i / 4][i % 4] = (float)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[30] + 4 * i));
+                otro[i / 4][i % 4] = (float)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[29] + 4 * i));
+            }
+            const float cero = (float)ctx->ps[31].fpr;
+            const float fondo_uno = (float)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[13] - 29416u));
+            const float fondo_otro = (float)dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[13] - 29412u));
+            const u8* sitio = ppc_flat_pointer(ctx, ctx->gpr[28]);
+            u8* salida = ppc_flat_pointer(ctx, ctx->gpr[25]);
+            const u32 ancho = ctx->gpr[27];
+            u32 juntas = 0;
+            for (s32 i = 0; i < faltan; ++i, sitio += ancho, salida += 4) {
+                u32 n[3]; float v[3];
+                memcpy(n, sitio, 12);
+                for (u32 k = 0; k < 3; ++k) n[k] = __builtin_bswap32(n[k]);
+                memcpy(v, n, 12);
+                const cuatro x = {v[0], v[0], v[0], v[0]}, y = {v[1], v[1], v[1], v[1]}, z = {v[2], v[2], v[2], v[2]};
+                const cuatro a = uno[2] * z + (uno[1] * y + (uno[0] * x + uno[3]));
+                const cuatro b = otro[2] * z + (otro[1] * y + (otro[0] * x + otro[3]));
+                const u32 marcas = (u32)(a[2] > fondo_uno) | (u32)(a[0] > cero) << 1 | (u32)(a[1] > cero) << 2 |
+                                   (u32)(a[0] < a[2]) << 3 | (u32)(a[1] < a[2]) << 4 | (u32)(b[2] > fondo_otro) << 5 |
+                                   (u32)(b[0] > cero) << 6 | (u32)(b[1] > cero) << 7 | (u32)(b[0] < b[2]) << 8 |
+                                   (u32)(b[1] < b[2]) << 9;
+                const u32 vuelta = __builtin_bswap32(marcas);
+                memcpy(salida, &vuelta, 4);
+                juntas |= marcas;
+            }
+            ctx->gpr[24] |= juntas; ctx->gpr[23] += faltan; ctx->gpr[25] += 4 * faltan;
+            ctx->gpr[28] += ancho * faltan; ctx->downcount -= 20 * (s64)faltan;
+        }
+        ctx->gpr[4] = ctx->gpr[28] | ctx->gpr[28];"#),
     (0x80005F34, "cmplwi  cr1, r5, 0x0000", r#"u32 val_a = (u32)(ctx->gpr[5]);"#, r#"if (ppc_native_memmove(ctx, ctx->gpr[3], ctx->gpr[4], ctx->gpr[5])) { ctx->pc = ctx->lr & ~3u; return; } u32 val_a = (u32)(ctx->gpr[5]);"#),
     (0x802A380C, "lbz     r6, 0(r5)", r#"u32 ea = ctx->gpr[5] + (u32)(s32)(0);"#, r#"while (ctx->gpr[11] == 0 && ctx->ctr > 1 && ppc_flat_is_ram(ctx->gpr[5])) {
             u64 libres;

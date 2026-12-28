@@ -171,6 +171,8 @@ pub struct Ajustes {
     pub filtro: bool,
     /// MSAA 4x. El motor lo ignora si la grafica no lo admite.
     pub suavizado: bool,
+    /// Las barras negras de arriba y abajo de las escenas.
+    pub barras: bool,
     /// El circulo con Harry (y el ojo en primera persona): con teclado y raton, y con mando.
     pub ocultar_raton: bool,
     pub ocultar_mando: bool,
@@ -192,7 +194,7 @@ impl Ajustes {
     /// Como viene de fabrica, con la forma del monitor principal.
     pub fn nuevos(l: &[Monitor]) -> Self {
         let forma = pantalla::forma_auto(pantalla::elegido(l, ""));
-        Ajustes { monitor: String::new(), forma, resolucion: None, escala: 100, fps: 60, fov: 0, estatica: 100, completa: false, vsync: false, filtro: true, suavizado: false, ocultar_raton: false, ocultar_mando: true, salida: Eleccion::default(), salida_mando: Eleccion::default(), volumen: 100, volumen_mando: 100, ganancia_mando: 0, nieve: true, consola: false, intros: [true; 3], teclas: Teclas::default() }
+        Ajustes { monitor: String::new(), forma, resolucion: None, escala: 100, fps: 60, fov: 0, estatica: 100, completa: false, vsync: false, filtro: true, suavizado: false, barras: false, ocultar_raton: false, ocultar_mando: true, salida: Eleccion::default(), salida_mando: Eleccion::default(), volumen: 100, volumen_mando: 100, ganancia_mando: 0, nieve: true, consola: false, intros: [true; 3], teclas: Teclas::default() }
     }
 
     pub fn barra(&self, b: Barra) -> i32 { match b { Barra::Escala => self.escala, Barra::Fps => self.fps, Barra::Fov => self.fov, Barra::Estatica => self.estatica, Barra::Volumen => self.volumen, Barra::VolumenMando => self.volumen_mando, Barra::GananciaMando => self.ganancia_mando } }
@@ -250,6 +252,7 @@ impl Ajustes {
             fps: numero(Barra::Fps),
             fov: numero(Barra::Fov),
             estatica: numero(Barra::Estatica),
+            barras: si(v("black_bars"), d.barras),
             completa: si(v("fullscreen"), d.completa),
             vsync: si(valor(g, "Hardware", "VSync"), d.vsync),
             filtro: valor(g, "Enhancements", "MaxAnisotropy").and_then(|v| v.parse::<i32>().ok()).map_or(d.filtro, |v| v > 0),
@@ -274,7 +277,7 @@ impl Ajustes {
         let (w, h) = self.imagen(l);
         let mut c = poner(viejo, "Video", "=", &[("resolution", &format!("{w}x{h}")), ("backend", "Vulkan"), ("fullscreen", texto(self.completa)), ("aspect", FORMAS[self.forma].nombre), ("monitor", &self.monitor), ("resolution_from_game", "false")], false);
         for b in [Barra::Escala, Barra::Fps, Barra::Fov, Barra::Estatica] { c = poner(&c, "Video", "=", &[(b.clave(), &self.barra(b).to_string())], false); }
-        c = poner(&c, "Video", "=", &[("hide_cursor_keyboard", texto(self.ocultar_raton)), ("hide_cursor_gamepad", texto(self.ocultar_mando))], false);
+        c = poner(&c, "Video", "=", &[("black_bars", texto(self.barras)), ("hide_cursor_keyboard", texto(self.ocultar_raton)), ("hide_cursor_gamepad", texto(self.ocultar_mando))], false);
         for (k, v) in INTROS.iter().zip(self.intros) { c = poner(&c, "Video", "=", &[(k, texto(v))], false); }
         poner(&c, "Video", "=", &[("show_fps_in_title", "true")], true)
     }
@@ -367,11 +370,11 @@ mod pruebas {
         a.poner_monitor(&l, 1);
         assert_eq!((a.imagen(&l), a.forma), ((3440, 1440), 2));
         a.resolucion = Some((2560, 1080));
-        assert_eq!((a.ocultar_raton, a.ocultar_mando), (false, true));
-        (a.escala, a.fov, a.estatica, a.completa, a.ocultar_raton, a.ocultar_mando) = (200, -7, 35, true, true, false);
+        assert_eq!((a.barras, a.ocultar_raton, a.ocultar_mando), (false, false, true));
+        (a.escala, a.fov, a.estatica, a.completa, a.barras, a.ocultar_raton, a.ocultar_mando) = (200, -7, 35, true, true, true, false);
         assert_eq!(a.dibujo(&l), (5120, 2160));
         let t = a.a_texto("[Video]\nlanguage=es\n", &l);
-        for x in ["resolution=2560x1080", "aspect=21:9", "monitor=m3440", "render_scale=200", "fov=-7", "static=35", "hide_cursor_keyboard=true", "hide_cursor_gamepad=false", "fullscreen=true", "language=es"] { assert!(t.lines().any(|y| y == x), "{x} en {t}"); }
+        for x in ["resolution=2560x1080", "aspect=21:9", "monitor=m3440", "render_scale=200", "fov=-7", "static=35", "black_bars=true", "hide_cursor_keyboard=true", "hide_cursor_gamepad=false", "fullscreen=true", "language=es"] { assert!(t.lines().any(|y| y == x), "{x} en {t}"); }
         assert!(leido(&t, "", &l) == a);
         // Una resolucion que la forma nueva no tiene vuelve a la automatica.
         a.poner_forma(&l, 0);

@@ -88,10 +88,10 @@ index aeafd0e..9142805 100644
  std::optional<std::string> HashDirectorySha256(const std::filesystem::path& root);
  }  // namespace moderngekko
 diff --git a/include/moderngekko/runtime.hpp b/include/moderngekko/runtime.hpp
-index 0adc855..ae0db9a 100644
+index 0adc855..b85fa2c 100644
 --- a/include/moderngekko/runtime.hpp
 +++ b/include/moderngekko/runtime.hpp
-@@ -32,6 +32,22 @@ struct GraphicsSettings
+@@ -32,6 +32,24 @@ struct GraphicsSettings
  {
    std::string backend;
    std::optional<int> internal_resolution_scale;
@@ -106,6 +106,8 @@ index 0adc855..ae0db9a 100644
 +  int field_of_view = 0;
 +  // How much of the noise that the game puts over the picture is kept, as a percentage.
 +  int noise = 100;
++  // The black bars above and below the cutscenes.
++  bool black_bars = false;
 +  // The circle where the flashlight points and the eye of what is seen in first person.
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
@@ -114,7 +116,7 @@ index 0adc855..ae0db9a 100644
  };
  
  struct AudioSettings
-@@ -50,6 +66,14 @@ struct AutomationSettings
+@@ -50,6 +68,14 @@ struct AutomationSettings
    std::filesystem::path directory;
  };
  
@@ -129,7 +131,7 @@ index 0adc855..ae0db9a 100644
  enum class WindowSystem
  {
    Default,
-@@ -66,6 +90,10 @@ struct RuntimeConfig
+@@ -66,6 +92,10 @@ struct RuntimeConfig
    GraphicsSettings graphics;
    AudioSettings audio;
    InputSettings input;
@@ -577,10 +579,10 @@ index 85860a5..a6b824e 100644
  }  // namespace moderngekko
 diff --git a/src/runtime/game_settings.cpp b/src/runtime/game_settings.cpp
 new file mode 100644
-index 0000000..1b1d1c0
+index 0000000..0ef59fc
 --- /dev/null
 +++ b/src/runtime/game_settings.cpp
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,495 @@
 +#include "game_settings.hpp"
 +
 +#include <algorithm>
@@ -687,6 +689,7 @@ index 0000000..1b1d1c0
 +  graphics.fps_limit = settings.fps_limit;
 +  graphics.field_of_view = settings.field_of_view;
 +  graphics.noise = settings.noise;
++  graphics.black_bars = settings.black_bars;
 +  graphics.hide_cursor_keyboard = settings.hide_cursor_keyboard;
 +  graphics.hide_cursor_gamepad = settings.hide_cursor_gamepad;
 +  return graphics;
@@ -759,6 +762,7 @@ index 0000000..1b1d1c0
 +  put(own, "Video", "fps_limit", &GameSettings::fps_limit, number);
 +  put(own, "Video", "fov", &GameSettings::field_of_view, number);
 +  put(own, "Video", "static", &GameSettings::noise, number);
++  put(own, "Video", "black_bars", &GameSettings::black_bars, yes_or_no);
 +  put(own, "Video", "hide_cursor_keyboard", &GameSettings::hide_cursor_keyboard, yes_or_no);
 +  put(own, "Video", "hide_cursor_gamepad", &GameSettings::hide_cursor_gamepad, yes_or_no);
 +  put(own, "Video", "fullscreen", &GameSettings::fullscreen, yes_or_no);
@@ -989,6 +993,7 @@ index 0000000..1b1d1c0
 +  s_settings.fps_limit = s_graphics.fps_limit;
 +  s_settings.field_of_view = s_graphics.field_of_view;
 +  s_settings.noise = s_graphics.noise;
++  s_settings.black_bars = s_graphics.black_bars;
 +  s_settings.hide_cursor_keyboard = s_graphics.hide_cursor_keyboard;
 +  s_settings.hide_cursor_gamepad = s_graphics.hide_cursor_gamepad;
 +  s_settings.fullscreen = config.fullscreen;
@@ -1075,10 +1080,10 @@ index 0000000..1b1d1c0
 +}  // namespace moderngekko
 diff --git a/src/runtime/game_settings.hpp b/src/runtime/game_settings.hpp
 new file mode 100644
-index 0000000..901a6f8
+index 0000000..f54bf97
 --- /dev/null
 +++ b/src/runtime/game_settings.hpp
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,81 @@
 +#pragma once
 +
 +#include <filesystem>
@@ -1110,6 +1115,7 @@ index 0000000..901a6f8
 +  int fps_limit = 60;
 +  int field_of_view = 0;
 +  int noise = 100;
++  bool black_bars = false;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
 +  bool fullscreen = false;
@@ -1528,10 +1534,10 @@ index 0000000..eb2de0c
 +}  // namespace moderngekko
 diff --git a/src/runtime/options_pages.cpp b/src/runtime/options_pages.cpp
 new file mode 100644
-index 0000000..b063af9
+index 0000000..3163737
 --- /dev/null
 +++ b/src/runtime/options_pages.cpp
-@@ -0,0 +1,1135 @@
+@@ -0,0 +1,1138 @@
 +#include "options_pages.hpp"
 +
 +#include <algorithm>
@@ -1659,6 +1665,8 @@ index 0000000..b063af9
 +constexpr Translated FPS_LIMIT = {u"FPS limit", u"Límite de FPS", u"Limite de FPS"};
 +constexpr Translated FIELD_OF_VIEW = {u"Field of view", u"Campo de visión", u"Champ de vision"};
 +constexpr Translated NOISE = {u"Static filter", u"Filtro de estática", u"Filtre de parasites"};
++constexpr Translated BLACK_BARS = {u"Black bars in cutscenes", u"Barras negras en cinemáticas",
++                                   u"Bandes noires (cinématiques)"};
 +constexpr Translated FULLSCREEN = {u"Fullscreen", u"Pantalla completa", u"Plein écran"};
 +constexpr Translated VSYNC = {u"VSync", u"VSync", u"VSync"};
 +constexpr Translated TEXTURE_FILTER = {u"Texture filtering", u"Filtro de texturas",
@@ -2112,7 +2120,7 @@ index 0000000..b063af9
 +  }
 +
 +  // Those of the video page: in a single line.
-+  static constexpr int ROWS = 12;
++  static constexpr int ROWS = 13;
 +  std::pair<Box, Box> GetRowButtons(int row) const
 +  {
 +    constexpr float WIDTH = 82, MARGIN = 2;
@@ -2221,6 +2229,7 @@ index 0000000..b063af9
 +    AddValueRow(
 +        row++, [=, this] { return named(NOISE, Number(m_settings.noise) + u" %"); },
 +        [this](int step) { m_settings.noise = Step(m_settings.noise, 5 * step, 0, 100); });
++    AddSwitchRow(row++, BLACK_BARS, &GameSettings::black_bars);
 +    AddSwitchRow(row++, FULLSCREEN, &GameSettings::fullscreen);
 +    AddSwitchRow(row++, VSYNC, &GameSettings::vsync);
 +    AddSwitchRow(row++, TEXTURE_FILTER, &GameSettings::texture_filter);
@@ -2697,10 +2706,10 @@ index 0000000..6168a40
 +}  // namespace moderngekko
 diff --git a/src/runtime/photo_camera.cpp b/src/runtime/photo_camera.cpp
 new file mode 100644
-index 0000000..3dc1472
+index 0000000..b2290a1
 --- /dev/null
 +++ b/src/runtime/photo_camera.cpp
-@@ -0,0 +1,329 @@
+@@ -0,0 +1,386 @@
 +#include "photo_camera.hpp"
 +
 +#include <algorithm>
@@ -2768,6 +2777,18 @@ index 0000000..3dc1472
 +// How large each piece is, which tells which one makes the glass of the flashlight look lit.
 +constexpr u32 ATOMIC_RADIUS = 0x28;
 +constexpr float LIT_GLASS_RADIUS = 0.0574f;
++// The skeletons, which know where they are themselves. The ones of the characters, and of the cars, have a
++// bone that nothing else has. No piece of a character is as large as a car.
++constexpr u32 SKELETONS_SIZE = 0x04000000;
++constexpr u32 SKELETON_BONE_COUNT = 0x04;
++constexpr u32 SKELETON_BONES = 0x10;
++constexpr u32 SKELETON_FRAME = 0x14;
++constexpr u32 SKELETON_ITSELF = 0x18;
++constexpr u32 BONE_SIZE = 0x10;
++constexpr u32 CHARACTER_BONE = 9999;
++constexpr u32 FRAME_ROOT = 0xA0;
++constexpr u32 ATOMIC_WORLD = 0x70;
++constexpr float LARGEST_CHARACTER_RADIUS = 2.5f;
 +
 +PhotoMode::Vector ReadVector(u32 address)
 +{
@@ -2816,6 +2837,48 @@ index 0000000..3dc1472
 +      FindAtomics(frame, found);
 +  }
 +}
++
++bool IsCharacter(u32 skeleton)
++{
++  const u32 count = Read(skeleton + SKELETON_BONE_COUNT);
++  const u32 bones = Read(skeleton + SKELETON_BONES);
++  if (count == 0 || count > 300 || !HostAddress(bones, count * BONE_SIZE))
++    return false;
++  for (u32 i = 0; i != count; ++i)
++  {
++    if (Read(bones + i * BONE_SIZE) == CHARACTER_BONE)
++      return true;
++  }
++  return false;
++}
++
++// Everyone but the player: people and creatures.
++void FindOthers(std::vector<u32>& found)
++{
++  const std::uint8_t* const memory = HostAddress(OBJECTS, SKELETONS_SIZE);
++  for (u32 i = 0; memory && i != SKELETONS_SIZE - SKELETON_ITSELF; i += 4)
++  {
++    const u32 skeleton = OBJECTS + i;
++    if (memory[i + SKELETON_ITSELF] != skeleton >> 24 || Read(skeleton + SKELETON_ITSELF) != skeleton ||
++        !IsCharacter(skeleton))
++    {
++      continue;
++    }
++    const u32 root = Read(Read(skeleton + SKELETON_FRAME) + FRAME_ROOT);
++    if (!root || root == Read(PLAYER_FRAME))
++      continue;
++    std::vector<u32> atomics;
++    FindAtomics(root, atomics);
++    // There is a copy of each one that isn't in the world.
++    std::erase_if(atomics, [](u32 atomic) { return !Read(atomic + ATOMIC_WORLD); });
++    if (std::ranges::all_of(atomics, [](u32 atomic) {
++          return ReadFloat(atomic + ATOMIC_RADIUS) < LARGEST_CHARACTER_RADIUS;
++        }))
++    {
++      found.insert(found.end(), atomics.begin(), atomics.end());
++    }
++  }
++}
 +}  // namespace
 +
 +void PhotoCamera::Open()
@@ -2837,9 +2900,9 @@ index 0000000..3dc1472
 +  m_waiting = 0;
 +}
 +
-+void PhotoCamera::HidePieces(bool player, bool lit_glass)
++void PhotoCamera::HidePieces(bool player, bool others, bool lit_glass)
 +{
-+  if (player == m_player_hidden && lit_glass == m_glass_hidden)
++  if (player == m_player_hidden && others == m_others_hidden && lit_glass == m_glass_hidden)
 +    return;
 +  for (const auto& [address, flags] : m_hidden)
 +  {
@@ -2848,6 +2911,7 @@ index 0000000..3dc1472
 +  }
 +  m_hidden.clear();
 +  m_player_hidden = player;
++  m_others_hidden = others;
 +  m_glass_hidden = lit_glass;
 +  std::vector<u32> atomics;
 +  if (player || lit_glass)
@@ -2863,6 +2927,8 @@ index 0000000..3dc1472
 +  {
 +    FindAtomics(Read(PLAYER_FRAME), atomics);
 +  }
++  if (others)
++    FindOthers(atomics);
 +  for (const u32 atomic : atomics)
 +  {
 +    if (std::uint8_t* const flags = HostAddress(atomic + 2, 1))
@@ -2963,11 +3029,11 @@ index 0000000..3dc1472
 +    // Something else has changed the game, so what was hidden isn't there anymore.
 +    if (Read(ACTIVE))
 +    {
-+      HidePieces(false, false);
++      HidePieces(false, false, false);
 +      PutOut(false, false);
 +    }
 +    m_hidden.clear();
-+    m_player_hidden = m_glass_hidden = false;
++    m_player_hidden = m_others_hidden = m_glass_hidden = false;
 +    m_beams_out.clear();
 +    m_flares_out.clear();
 +    PhotoMode::Close();
@@ -2979,7 +3045,7 @@ index 0000000..3dc1472
 +  {
 +    if (m_waiting == ~0u)
 +    {
-+      HidePieces(false, false);
++      HidePieces(false, false, false);
 +      PutOut(false, false);
 +      Finish();
 +      return;
@@ -3026,16 +3092,16 @@ index 0000000..3dc1472
 +  }
 +  WriteFloat(HALF_HEIGHT, view.half_height);
 +  Set(SHOW_STATIC, result->show_noise);
-+  HidePieces(result->hide_subject, !result->flashlight);
++  HidePieces(result->hide_subject, result->hide_others, !result->flashlight);
 +  PutOut(!result->flashlight, !result->flashlight || result->hide_subject);
 +}
 +}  // namespace moderngekko
 diff --git a/src/runtime/photo_camera.hpp b/src/runtime/photo_camera.hpp
 new file mode 100644
-index 0000000..05b9b2d
+index 0000000..68def4b
 --- /dev/null
 +++ b/src/runtime/photo_camera.hpp
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,37 @@
 +#pragma once
 +
 +#include <array>
@@ -3053,7 +3119,7 @@ index 0000000..05b9b2d
 +  void Update(bool paused);
 +
 +private:
-+  void HidePieces(bool player, bool lit_glass);
++  void HidePieces(bool player, bool others, bool lit_glass);
 +  void PutOut(bool light, bool flare);
 +  void FindFlashlight();
 +  void Finish();
@@ -3063,6 +3129,7 @@ index 0000000..05b9b2d
 +  // The pieces that are hidden, and what they had.
 +  std::vector<std::pair<std::uint32_t, std::uint8_t>> m_hidden;
 +  bool m_player_hidden = false;
++  bool m_others_hidden = false;
 +  bool m_glass_hidden = false;
 +  // What tells that the flashlight is on and how bright each piece of its flare is, with what they had. Empty
 +  // while they are as the game wants.
@@ -3773,10 +3840,10 @@ index 0000000..3f36187
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..8841055
+index 0000000..041820c
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1290 @@
+@@ -0,0 +1,1300 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -4815,6 +4882,7 @@ index 0000000..8841055
 +  float player_view = 1;
 +  // Out of 256.
 +  u32 removed_noise = 0;
++  bool black_bars = false;
 +  float shortest_frame = 1.f / 60;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
@@ -4828,6 +4896,12 @@ index 0000000..8841055
 +
 +// The shortest time that the game takes a frame for, in seconds. It has 1 / 60.
 +constexpr u32 SHORTEST_FRAME = 0x8052EA54;
++// Tells the patched game that the third camera point is the fine part of the pointer.
++constexpr u32 FINE_POINTER = 0x800023E8;
++
++// How tall the black bars of the cutscenes are, of 480 lines. The game works it out only when it starts.
++constexpr u32 BLACK_BAR_HEIGHT = 0x80529848;
++constexpr float ORIGINAL_BLACK_BAR_HEIGHT = 0.0825f * 480;
 +
 +constexpr u32 CAMERA_MANAGER = 0x80529E44;
 +// What the camera that follows the player has at 0x2C.
@@ -5010,6 +5084,7 @@ index 0000000..8841055
 +  s_picture.player_view = std::tan((85 + graphics.field_of_view) * HALF) / std::tan(85 * HALF);
 +  s_picture.hide_cursor_keyboard = graphics.hide_cursor_keyboard;
 +  s_picture.hide_cursor_gamepad = graphics.hide_cursor_gamepad;
++  s_picture.black_bars = graphics.black_bars;
 +  s_picture.shortest_frame = 1.f / std::max(graphics.fps_limit, 60);
 +  s_picture.removed_noise = u32(std::lround((100 - std::clamp(graphics.noise, 0, 100)) * 2.56f));
 +}
@@ -5021,6 +5096,8 @@ index 0000000..8841055
 +  Set(PLAYER_VIEW, std::bit_cast<u32>(s_picture.player_view));
 +  Set(VIEW, std::bit_cast<u32>(s_picture.view));
 +  Set(REMOVED_NOISE, s_picture.removed_noise);
++  Set(BLACK_BAR_HEIGHT, std::bit_cast<u32>(s_picture.black_bars ? ORIGINAL_BLACK_BAR_HEIGHT : 0.f));
++  Set(FINE_POINTER, 1);
 +  Set(SHORTEST_FRAME, std::bit_cast<u32>(s_picture.shortest_frame));
 +  const u32 hud = Read(HUD_POINTER);
 +  if (!hud)
@@ -5200,7 +5277,7 @@ index 2396f01..1d842ea 100644
  
  struct Status
 diff --git a/tools/frontend_config.cpp b/tools/frontend_config.cpp
-index 03740d4..aea5825 100644
+index 03740d4..3e42b3e 100644
 --- a/tools/frontend_config.cpp
 +++ b/tools/frontend_config.cpp
 @@ -3,6 +3,7 @@
@@ -5239,7 +5316,7 @@ index 03740d4..aea5825 100644
  fs::path ControllerConfigPath(const fs::path &user_directory) {
  #ifdef MODERNGEKKO_GAMECUBE_CONTROLLERS
    return user_directory / "Config" / "GCPadNew.ini";
-@@ -121,6 +143,28 @@ ConfigResult LoadConfig(const fs::path &user_directory,
+@@ -121,6 +143,31 @@ ConfigResult LoadConfig(const fs::path &user_directory,
      const std::string value = Lower(raw_value);
      if (key == "resolution")
        config.resolution = value;
@@ -5257,6 +5334,9 @@ index 03740d4..aea5825 100644
 +    } else if (key == "static") {
 +      if (!ParseInteger(value, 0, 100, &config.noise))
 +        return {.error = "static must be between 0 and 100"};
++    } else if (key == "black_bars") {
++      if (!ParseBoolean(value, &config.black_bars))
++        return {.error = "black_bars must be true or false"};
 +    } else if (key == "hide_cursor_keyboard") {
 +      if (!ParseBoolean(value, &config.hide_cursor_keyboard))
 +        return {.error = "hide_cursor_keyboard must be true or false"};
@@ -5268,7 +5348,7 @@ index 03740d4..aea5825 100644
      else if (key == "backend" || key == "graphics_backend") {
        config.graphics_backend = NormalizeGraphicsBackend(raw_value);
        if (config.graphics_backend.empty())
-@@ -140,6 +184,19 @@ ConfigResult LoadConfig(const fs::path &user_directory,
+@@ -140,6 +187,19 @@ ConfigResult LoadConfig(const fs::path &user_directory,
      } else if (key == "fullscreen") {
        if (!ParseBoolean(value, &config.fullscreen))
          return {.error = "fullscreen must be true or false"};
@@ -5288,7 +5368,7 @@ index 03740d4..aea5825 100644
      } else if (key == "nickname")
        config.netplay_nickname = raw_value;
      else if (key == "address")
-@@ -182,28 +239,32 @@ ConfigResult LoadConfig(const fs::path &user_directory,
+@@ -182,28 +242,32 @@ ConfigResult LoadConfig(const fs::path &user_directory,
    if (!ValidNetplayAddress(config.netplay_address))
      return {.error = "netplay address must be an IPv4 address or hostname"};
  
@@ -5340,7 +5420,7 @@ index 03740d4..aea5825 100644
  }
  
  bool SaveConfig(const fs::path &user_directory, const ConfigResult &config,
-@@ -249,14 +310,27 @@ bool SaveConfig(const fs::path &user_directory, const ConfigResult &config,
+@@ -249,14 +313,28 @@ bool SaveConfig(const fs::path &user_directory, const ConfigResult &config,
      return false;
    }
    file << "# ModernGekko frontend settings\n"
@@ -5353,6 +5433,7 @@ index 03740d4..aea5825 100644
 +       << "fps_limit=" << config.fps_limit << '\n'
 +       << "fov=" << config.fov << '\n'
 +       << "static=" << config.noise << '\n'
++       << "black_bars=" << (config.black_bars ? "true" : "false") << '\n'
 +       << "hide_cursor_keyboard="
 +       << (config.hide_cursor_keyboard ? "true" : "false") << '\n'
 +       << "hide_cursor_gamepad="
@@ -5370,10 +5451,10 @@ index 03740d4..aea5825 100644
    for (std::size_t i = 0; i < config.controllers.size() && i < 4; ++i) {
      if (config.controllers[i].find_first_of("\r\n") != std::string::npos) {
 diff --git a/tools/frontend_config.hpp b/tools/frontend_config.hpp
-index 3b18d05..8fff422 100644
+index 3b18d05..b0f48a7 100644
 --- a/tools/frontend_config.hpp
 +++ b/tools/frontend_config.hpp
-@@ -26,6 +26,21 @@ struct ConfigResult {
+@@ -26,6 +26,22 @@ struct ConfigResult {
    std::vector<std::string> controllers;
    bool show_fps_in_title = true;
    bool fullscreen = false;
@@ -5385,6 +5466,7 @@ index 3b18d05..8fff422 100644
 +  int fps_limit = 60;
 +  int fov = 0;
 +  int noise = 100;
++  bool black_bars = false;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
 +  std::string monitor;
@@ -7160,10 +7242,10 @@ index 0000000..5a604d2
 +  END
 +END
 diff --git a/tools/moderngekko_run.cpp b/tools/moderngekko_run.cpp
-index d6b3569..61a5d4c 100644
+index d6b3569..5dc881b 100644
 --- a/tools/moderngekko_run.cpp
 +++ b/tools/moderngekko_run.cpp
-@@ -246,9 +246,22 @@ int RunMain(int argc, char **argv) {
+@@ -246,9 +246,23 @@ int RunMain(int argc, char **argv) {
      return 2;
    }
    config.graphics.internal_resolution_scale = frontend_config.dolphin_scale;
@@ -7173,6 +7255,7 @@ index d6b3569..61a5d4c 100644
 +  config.graphics.fps_limit = frontend_config.fps_limit;
 +  config.graphics.field_of_view = frontend_config.fov;
 +  config.graphics.noise = frontend_config.noise;
++  config.graphics.black_bars = frontend_config.black_bars;
 +  config.graphics.hide_cursor_keyboard = frontend_config.hide_cursor_keyboard;
 +  config.graphics.hide_cursor_gamepad = frontend_config.hide_cursor_gamepad;
 +  config.graphics.monitor = frontend_config.monitor;
@@ -7186,7 +7269,7 @@ index d6b3569..61a5d4c 100644
    config.show_fps_in_title = frontend_config.show_fps_in_title;
    if (use_default_mods) {
      config.mod_directories.push_back(executable_directory / "Mods");
-@@ -279,7 +292,12 @@ int RunMain(int argc, char **argv) {
+@@ -279,7 +293,12 @@ int RunMain(int argc, char **argv) {
    if (dol_changed)
      std::cout << "Applied native DOL patches\n";
  #endif

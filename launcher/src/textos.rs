@@ -620,6 +620,20 @@ textos! {
         "Le grain de l'image. 100 % est l'original ; 0 % le retire",
         "Das Bildrauschen. 100 % ist das Original; 0 % entfernt es",
         "映像のざらつき。100% が元の状態、0% で消えます";
+    BarrasNegras:
+        "Barras negras en cinemáticas",
+        "Black bars in cutscenes",
+        "Barras pretas nas cenas",
+        "Bandes noires des cinématiques",
+        "Schwarze Balken in Zwischensequenzen",
+        "ムービーの黒帯";
+    BarrasNegrasAyuda:
+        "Las de arriba y abajo del original. OFF: la escena llena la pantalla",
+        "The original's, above and below. OFF: the scene fills the screen",
+        "As de cima e de baixo do original. OFF: a cena preenche a tela",
+        "Celles de l'original, en haut et en bas. OFF : la scène remplit l'écran",
+        "Die oben und unten im Original. OFF: Die Szene füllt den Bildschirm",
+        "オリジナルの上下の黒帯です。OFF にすると画面全体に表示します";
     OcultarRaton:
         "Ocultar cursor (Teclado y ratón)",
         "Hide cursor (Keyboard and mouse)",

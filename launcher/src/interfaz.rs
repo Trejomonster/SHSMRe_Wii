@@ -36,7 +36,7 @@ pub enum Accion {
     /// La casilla donde se escribe el numero de esa barra.
     Numero(Barra),
     Imagen, Preparar, DesdeCero, Cancelar, Jugar, JugarInicio,
-    Completa(bool), Vsync(bool), Filtro(bool), Suavizado(bool), OcultarRaton(bool), OcultarMando(bool), Nieve(bool), Consola(bool), Intro(usize, bool), Guardar, Restablecer,
+    Completa(bool), Vsync(bool), Filtro(bool), Suavizado(bool), Barras(bool), OcultarRaton(bool), OcultarMando(bool), Nieve(bool), Consola(bool), Intro(usize, bool), Guardar, Restablecer,
     /// Esperar a que se pulse la tecla nueva de esa funcion.
     Tecla(usize), TeclasDeFabrica,
     Atajo, VerJuego, VerPartidas, VerRegistro,
@@ -961,6 +961,7 @@ impl<'a> Ui<'a> {
         h += self.deslizador(x, y + h, w, T::Fps, self.t(T::FpsAyuda), false, Barra::Fps, &a.fps.to_string());
         h += self.deslizador(x, y + h, w, T::Fov, self.t(T::FovAyuda), false, Barra::Fov, &if a.fov > 0 { format!("+{}", a.fov) } else { a.fov.to_string() });
         h += self.deslizador(x, y + h, w, T::Estatica, self.t(T::EstaticaAyuda), false, Barra::Estatica, &format!("{}%", a.estatica));
+        h += self.ajuste(x, y + h, w, self.t(T::BarrasNegras), self.t(T::BarrasNegrasAyuda), false, 100.0, |d, cy| { self.doble(d, cy, ("OFF", Accion::Barras(false)), ("ON", Accion::Barras(true)), a.barras); 34.0 });
         h += self.ajuste(x, y + h, w, self.t(T::OcultarRaton), self.t(T::OcultarRatonAyuda), false, 100.0, |d, cy| { self.doble(d, cy, ("OFF", Accion::OcultarRaton(false)), ("ON", Accion::OcultarRaton(true)), a.ocultar_raton); 34.0 });
         h + self.ajuste(x, y + h, w, self.t(T::OcultarMando), self.t(T::OcultarMandoAyuda), true, 100.0, |d, cy| { self.doble(d, cy, ("OFF", Accion::OcultarMando(false)), ("ON", Accion::OcultarMando(true)), a.ocultar_mando); 34.0 }) - 5.0
     }

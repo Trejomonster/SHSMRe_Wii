@@ -107,6 +107,15 @@
       "defaults": { "Video/static": "100" }
     },
     {
+      "id": "black_bars", "label": "Black Bars in Cutscenes", "group": "Picture",
+      "help": "The ones above and below in the original. Off: the scene fills the screen.",
+      "choices": [
+        { "label": "Off", "set": { "Video/black_bars": "false" } },
+        { "label": "On", "set": { "Video/black_bars": "true" } }
+      ],
+      "defaults": { "Video/black_bars": "false" }
+    },
+    {
       "id": "language", "label": "Language", "group": "Game",
       "choices": [
         { "label": "English", "set": { "Video/language": "en" } },

@@ -60,6 +60,8 @@ The runtime talks to the patched game through memory it does not use:
 | `0x80002300` | Stick view: active, X, Y, smoothed speed, height |
 | `0x80002330` | FOV and static filter |
 | `0x80002380` | Photo mode camera |
+| `0x800023E0` | Flashlight distance, smoothed; whether the pointer has its fine part; exact aim (`F0`-`2F`) |
+| `0x80002430` | How many draw markers the game has asked for; one in 64 is sent |
 | `0x93E00000` | Options tabs |
 | `0x93F00000` | Added rows in the pause menus |
 | `0x93F40000` | Exit confirmation |

@@ -3667,6 +3667,54 @@ index 6bf762aeab..88f7399ea9 100644
  
    Config::ConfigChangedCallbackID m_config_changed_callback_id;
    Core::System& m_system;
+diff --git a/Source/Core/Core/HW/WiimoteEmu/Camera.cpp b/Source/Core/Core/HW/WiimoteEmu/Camera.cpp
+index c42afb2119..2eebf5a570 100644
+--- a/Source/Core/Core/HW/WiimoteEmu/Camera.cpp
++++ b/Source/Core/Core/HW/WiimoteEmu/Camera.cpp
+@@ -68,7 +68,15 @@ CameraLogic::GetCameraPoints(const Common::Matrix44& transform, Common::Vec2 fie
+ 
+   std::array<CameraPoint, CameraLogic::NUM_POINTS> camera_points;
+ 
++  // The camera only tells 1024x768 positions apart, which is a visible step when aiming slowly. What
++  // is left over goes as the position of a third point, which a sensor bar never has. The patched game
++  // (tools-win/game_patches.py) adds it to the other two and does not take it for a light.
++  constexpr int LEVELS = 512;
++  float over_x = 0;
++  float over_y = 0;
++
+   std::ranges::transform(leds, camera_points.begin(), [&](const Vec3& v) {
++    const bool is_first = &v == leds.data();
+     const auto point = camera_view * Vec4(v, 1.0);
+ 
+     // Check if LED is behind camera.
+@@ -76,8 +84,15 @@ CameraLogic::GetCameraPoints(const Common::Matrix44& transform, Common::Vec2 fie
+       return CameraPoint();
+ 
+     // FYI: truncating vs. rounding seems to produce more symmetrical cursor positioning.
+-    const auto x = s32((1 - point.x / point.w) * CAMERA_RES_X / 2);
+-    const auto y = s32((1 - point.y / point.w) * CAMERA_RES_Y / 2);
++    const float exact_x = (1 - point.x / point.w) * CAMERA_RES_X / 2;
++    const float exact_y = (1 - point.y / point.w) * CAMERA_RES_Y / 2;
++    if (is_first)
++    {
++      over_x = exact_x - std::floor(exact_x);
++      over_y = exact_y - std::floor(exact_y);
++    }
++    const auto x = s32(std::lround(exact_x - over_x));
++    const auto y = s32(std::lround(exact_y - over_y));
+ 
+     // Check if LED is outside of view.
+     if (x < 0 || y < 0 || x >= CAMERA_RES_X || y >= CAMERA_RES_Y)
+@@ -92,6 +107,9 @@ CameraLogic::GetCameraPoints(const Common::Matrix44& transform, Common::Vec2 fie
+     return CameraPoint({u16(x), u16(y)}, u8(clamped_point_size));
+   });
+ 
++  if (camera_points[0].size != 0xff && camera_points[1].size != 0xff)
++    camera_points[2] = CameraPoint({u16(over_x * LEVELS), u16(over_y * LEVELS)}, 1);
++
+   return camera_points;
+ }
+ 
 diff --git a/Source/Core/Core/HW/WiimoteEmu/Dynamics.cpp b/Source/Core/Core/HW/WiimoteEmu/Dynamics.cpp
 index ebf24f735c..03e9196299 100644
 --- a/Source/Core/Core/HW/WiimoteEmu/Dynamics.cpp
@@ -7748,6 +7796,45 @@ index 0000000000..559853c536
 +// Buttons is a bit mask of SDL_GamepadButton values. Sticks are -1..1 and triggers 0..1.
 +void SetVirtualGamepadState(unsigned int buttons, const float (&axes)[6]);
 +}  // namespace ciface::Unified
+diff --git a/Source/Core/VideoBackends/Vulkan/CommandBufferManager.cpp b/Source/Core/VideoBackends/Vulkan/CommandBufferManager.cpp
+index c82417eb8c..adefdc9f81 100644
+--- a/Source/Core/VideoBackends/Vulkan/CommandBufferManager.cpp
++++ b/Source/Core/VideoBackends/Vulkan/CommandBufferManager.cpp
+@@ -248,6 +248,20 @@ void CommandBufferManager::WaitForWorkerThreadIdle()
+   m_submit_thread.WaitForCompletion();
+ }
+ 
++bool CommandBufferManager::HasFenceCounterCompleted(u64 fence_counter) const
++{
++  if (m_completed_fence_counter >= fence_counter)
++    return true;
++  if (fence_counter >= GetCurrentFenceCounter())
++    return false;
++  for (const CmdBufferResources& resources : m_command_buffers)
++  {
++    if (resources.fence_counter == fence_counter)
++      return vkGetFenceStatus(g_vulkan_context->GetDevice(), resources.fence) == VK_SUCCESS;
++  }
++  return false;
++}
++
+ void CommandBufferManager::WaitForFenceCounter(u64 fence_counter)
+ {
+   if (m_completed_fence_counter >= fence_counter)
+diff --git a/Source/Core/VideoBackends/Vulkan/CommandBufferManager.h b/Source/Core/VideoBackends/Vulkan/CommandBufferManager.h
+index 45a322c270..8a60b196f2 100644
+--- a/Source/Core/VideoBackends/Vulkan/CommandBufferManager.h
++++ b/Source/Core/VideoBackends/Vulkan/CommandBufferManager.h
+@@ -76,6 +76,9 @@ public:
+   // Also invokes callbacks for completion.
+   void WaitForFenceCounter(u64 fence_counter);
+ 
++  // Whether that wait would be over at once.
++  bool HasFenceCounterCompleted(u64 fence_counter) const;
++
+   void SubmitCommandBuffer(bool submit_on_worker_thread, bool wait_for_completion,
+                            bool advance_to_next_frame = false,
+                            VkSwapchainKHR present_swap_chain = VK_NULL_HANDLE,
 diff --git a/Source/Core/VideoBackends/Vulkan/StateTracker.cpp b/Source/Core/VideoBackends/Vulkan/StateTracker.cpp
 index 623b01f3ae..1216aced0b 100644
 --- a/Source/Core/VideoBackends/Vulkan/StateTracker.cpp
@@ -8017,6 +8104,34 @@ index 17334dbf97..f393d6b392 100644
    u32 m_width = 0;
    u32 m_height = 0;
    u32 m_layers = 0;
+diff --git a/Source/Core/VideoBackends/Vulkan/VKTexture.cpp b/Source/Core/VideoBackends/Vulkan/VKTexture.cpp
+index ee6a1b77b3..32f5cec1a5 100644
+--- a/Source/Core/VideoBackends/Vulkan/VKTexture.cpp
++++ b/Source/Core/VideoBackends/Vulkan/VKTexture.cpp
+@@ -1032,6 +1032,11 @@ void VKStagingTexture::Unmap()
+   // Always mapped.
+ }
+ 
++bool VKStagingTexture::IsReady() const
++{
++  return !m_needs_flush || g_command_buffer_mgr->HasFenceCounterCompleted(m_flush_fence_counter);
++}
++
+ void VKStagingTexture::Flush()
+ {
+   if (!m_needs_flush)
+diff --git a/Source/Core/VideoBackends/Vulkan/VKTexture.h b/Source/Core/VideoBackends/Vulkan/VKTexture.h
+index 456b4fcd33..e923e6fb92 100644
+--- a/Source/Core/VideoBackends/Vulkan/VKTexture.h
++++ b/Source/Core/VideoBackends/Vulkan/VKTexture.h
+@@ -107,6 +107,7 @@ public:
+   bool Map() override;
+   void Unmap() override;
+   void Flush() override;
++  bool IsReady() const override;
+ 
+   static std::unique_ptr<VKStagingTexture> Create(StagingTextureType type,
+                                                   const TextureConfig& config);
 diff --git a/Source/Core/VideoBackends/Vulkan/VulkanContext.cpp b/Source/Core/VideoBackends/Vulkan/VulkanContext.cpp
 index 641b54216c..9cac4d1276 100644
 --- a/Source/Core/VideoBackends/Vulkan/VulkanContext.cpp
@@ -8091,6 +8206,20 @@ index 641b54216c..9cac4d1276 100644
      allocator_info.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
  
    VkResult res = vmaCreateAllocator(&allocator_info, &m_allocator);
+diff --git a/Source/Core/VideoCommon/AbstractStagingTexture.h b/Source/Core/VideoCommon/AbstractStagingTexture.h
+index 0baf65c670..e9fc6461c1 100644
+--- a/Source/Core/VideoCommon/AbstractStagingTexture.h
++++ b/Source/Core/VideoCommon/AbstractStagingTexture.h
+@@ -67,6 +67,9 @@ public:
+   // call to CopyFromTexture()/CopyToTexture() and the Flush() call.
+   virtual void Flush() = 0;
+ 
++  // Whether Flush() can be called without waiting for the GPU.
++  virtual bool IsReady() const { return true; }
++
+   // Reads the specified rectangle from the staging texture to out_ptr, with the specified stride
+   // (length in bytes of each row). CopyFromTexture must be called first. The contents of any
+   // texels outside of the rectangle used for CopyFromTexture is undefined.
 diff --git a/Source/Core/VideoCommon/AsyncRequests.cpp b/Source/Core/VideoCommon/AsyncRequests.cpp
 index 7348724e43..154fc3c426 100644
 --- a/Source/Core/VideoCommon/AsyncRequests.cpp
@@ -9613,10 +9742,10 @@ index 0000000000..efe1506224
 +}  // namespace PerformancePanel
 diff --git a/Source/Core/VideoCommon/PhotoMode.cpp b/Source/Core/VideoCommon/PhotoMode.cpp
 new file mode 100644
-index 0000000000..d0e641c6cb
+index 0000000000..b2a723aadd
 --- /dev/null
 +++ b/Source/Core/VideoCommon/PhotoMode.cpp
-@@ -0,0 +1,1632 @@
+@@ -0,0 +1,1635 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "VideoCommon/PhotoMode.h"
@@ -9747,6 +9876,7 @@ index 0000000000..d0e641c6cb
 +  FRAME,
 +  DATE,
 +  HIDE_SUBJECT,
++  HIDE_OTHERS,
 +  FLASHLIGHT,
 +  FOG,
 +  STATIC,
@@ -9874,6 +10004,7 @@ index 0000000000..d0e641c6cb
 +        {"Camcorder", "Videocámara", "Caméscope"}}},
 +      {2, Kind::Choice, {"Date", "Fecha", "Date"}, 0, 1, 1, 0, no_yes},
 +      {3, Kind::Choice, {"Hide Harry", "Ocultar a Harry", "Masquer Harry"}, 0, 1, 1, 0, no_yes},
++      {3, Kind::Choice, {"Hide the others", "Ocultar a los demás", "Masquer les autres"}, 0, 1, 1, 0, no_yes},
 +      {3, Kind::Choice, {"Flashlight", "Linterna", "Lampe torche"}, 0, 1, 1, 1, no_yes},
 +      {3, Kind::Slider, {"Fog", "Niebla", "Brouillard"}, 0, 100, 5, 0},
 +      {3, Kind::Choice, {"Game static", "Estática del juego", "Parasites du jeu"}, 0, 1, 1, 0, no_yes},
@@ -11088,6 +11219,7 @@ index 0000000000..d0e641c6cb
 +  ResetCamera();
 +  // The look of the photos stays from one time to another, but not what is in them.
 +  s_values[HIDE_SUBJECT] = 0;
++  s_values[HIDE_OTHERS] = 0;
 +  s_values[FLASHLIGHT] = 1;
 +  s_tab = 0;
 +  s_option = ANGLE;
@@ -11144,7 +11276,7 @@ index 0000000000..d0e641c6cb
 +  else
 +    s_was_clicking = input.left_click;
 +  MoveCamera(input, turns, elapsed);
-+  return Result{GetView(s_pose, s_values[ROLL] * PI / 180, s_values[LENS]), GetInt(HIDE_SUBJECT) != 0,
++  return Result{GetView(s_pose, s_values[ROLL] * PI / 180, s_values[LENS]), GetInt(HIDE_SUBJECT) != 0, GetInt(HIDE_OTHERS) != 0,
 +                GetInt(FLASHLIGHT) != 0, GetInt(STATIC) != 0};
 +}
 +
@@ -11251,10 +11383,10 @@ index 0000000000..d0e641c6cb
 +}  // namespace PhotoMode
 diff --git a/Source/Core/VideoCommon/PhotoMode.h b/Source/Core/VideoCommon/PhotoMode.h
 new file mode 100644
-index 0000000000..95ce91d660
+index 0000000000..f80b2de378
 --- /dev/null
 +++ b/Source/Core/VideoCommon/PhotoMode.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,74 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -11289,6 +11421,7 @@ index 0000000000..95ce91d660
 +{
 +  View view;
 +  bool hide_subject;
++  bool hide_others;
 +  bool flashlight;
 +  bool show_noise;
 +};
@@ -12680,7 +12813,7 @@ index 0000000000..096a2b814f
 +void Shutdown();
 +}  // namespace StatesWindow
 diff --git a/Source/Core/VideoCommon/TextureCacheBase.cpp b/Source/Core/VideoCommon/TextureCacheBase.cpp
-index c5d6096391..0b8523773e 100644
+index c5d6096391..ee33492b27 100644
 --- a/Source/Core/VideoCommon/TextureCacheBase.cpp
 +++ b/Source/Core/VideoCommon/TextureCacheBase.cpp
 @@ -45,6 +45,7 @@
@@ -13197,7 +13330,23 @@ index c5d6096391..0b8523773e 100644
    if (dstStride < bytes_per_row)
    {
      // This kind of efb copy results in a scrambled image.
-@@ -2412,6 +2514,7 @@ void TextureCacheBase::CopyRenderTargetToTexture(
+@@ -2387,6 +2489,15 @@ void TextureCacheBase::CopyRenderTargetToTexture(
+ 
+   if (copy_to_ram)
+   {
++    // The game has to see the one before this, even if it means waiting for it now.
++    const int frame = g_presenter->FrameCount();
++    std::erase_if(m_pending_efb_copies, [&](const RcTcacheEntry& pending) {
++      if (pending->addr != dstAddr || pending->invalidated || pending->pending_efb_copy_frame == frame)
++        return false;
++      FlushEFBCopy(pending.get());
++      return true;
++    });
++
+     const std::array<u32, 3> coefficients = GetRAMCopyFilterCoefficients(filter_coefficients);
+     PixelFormat srcFormat = bpmem.zcontrol.pixel_format;
+     EFBCopyParams format(srcFormat, dstFormat, is_depth_copy, isIntensity,
+@@ -2412,6 +2523,7 @@ void TextureCacheBase::CopyRenderTargetToTexture(
          entry->pending_efb_copy = std::move(staging_texture);
          entry->pending_efb_copy_width = bytes_per_row / sizeof(u32);
          entry->pending_efb_copy_height = num_blocks_y;
@@ -13205,7 +13354,7 @@ index c5d6096391..0b8523773e 100644
          m_pending_efb_copies.push_back(entry);
        }
      }
-@@ -2523,6 +2626,40 @@ void TextureCacheBase::FlushEFBCopies()
+@@ -2523,6 +2635,46 @@ void TextureCacheBase::FlushEFBCopies()
    m_pending_efb_copies.clear();
  }
  
@@ -13219,7 +13368,7 @@ index c5d6096391..0b8523773e 100644
 +
 +  const int frame = g_presenter->FrameCount();
 +  std::erase_if(m_pending_efb_copies, [&](const RcTcacheEntry& entry) {
-+    if (entry->pending_efb_copy_frame == frame)
++    if (!IsEFBCopyFinished(*entry, frame))
 +      return false;
 +
 +    // Something newer took this memory over in the meantime.
@@ -13239,14 +13388,20 @@ index c5d6096391..0b8523773e 100644
 +    return true;
 +  const int frame = g_presenter->FrameCount();
 +  return std::ranges::any_of(m_pending_efb_copies, [&](const RcTcacheEntry& entry) {
-+    return entry->pending_efb_copy_frame != frame;
++    return IsEFBCopyFinished(*entry, frame);
 +  });
++}
++
++bool TextureCacheBase::IsEFBCopyFinished(const TCacheEntry& entry, int frame)
++{
++  const int age = frame - entry.pending_efb_copy_frame;
++  return age != 0 && (age != 1 || entry.pending_efb_copy->IsReady());
 +}
 +
  void TextureCacheBase::FlushStaleBinds()
  {
    for (u32 i = 0; i < m_bound_textures.size(); i++)
-@@ -2542,6 +2679,7 @@ void TextureCacheBase::WriteEFBCopyToRAM(u8* dst_ptr, u32 width, u32 height, u32
+@@ -2542,6 +2694,7 @@ void TextureCacheBase::WriteEFBCopyToRAM(u8* dst_ptr, u32 width, u32 height, u32
  
  void TextureCacheBase::FlushEFBCopy(TCacheEntry* entry)
  {
@@ -13254,7 +13409,7 @@ index c5d6096391..0b8523773e 100644
    const u32 covered_range = entry->pending_efb_copy_height * entry->memory_stride;
  
    // Copy from texture -> guest memory.
-@@ -2796,6 +2934,7 @@ TextureCacheBase::InvalidateTexture(TexAddrCache::iterator iter, bool discard_pe
+@@ -2796,6 +2949,7 @@ TextureCacheBase::InvalidateTexture(TexAddrCache::iterator iter, bool discard_pe
      }
    }
    entry->invalidated = true;
@@ -13263,7 +13418,7 @@ index c5d6096391..0b8523773e 100644
    return m_textures_by_address.erase(iter);
  }
 diff --git a/Source/Core/VideoCommon/TextureCacheBase.h b/Source/Core/VideoCommon/TextureCacheBase.h
-index d596f84e5e..b67aa0518a 100644
+index d596f84e5e..d9f5d94504 100644
 --- a/Source/Core/VideoCommon/TextureCacheBase.h
 +++ b/Source/Core/VideoCommon/TextureCacheBase.h
 @@ -166,11 +166,14 @@ struct TCacheEntry
@@ -13285,8 +13440,8 @@ index d596f84e5e..b67aa0518a 100644
    // Flushes all pending EFB copies to emulated RAM.
    void FlushEFBCopies();
  
-+  // Same, but if only small copies are being written to RAM, leaves the ones from the current frame
-+  // for later rather than making the CPU wait for the GPU.
++  // Same, but if only small copies are being written to RAM, leaves the ones that the GPU has not
++  // finished for later rather than waiting for it. They are never more than a frame late.
 +  void FlushFinishedEFBCopies();
 +  bool HasFinishedEFBCopies() const;
 +
@@ -13297,7 +13452,15 @@ index d596f84e5e..b67aa0518a 100644
    // Flush any Bound textures that can't be reused
    void FlushStaleBinds();
  
-@@ -422,6 +434,20 @@ private:
+@@ -397,6 +409,7 @@ private:
+   void WriteEFBCopyToRAM(u8* dst_ptr, u32 width, u32 height, u32 stride,
+                          std::unique_ptr<AbstractStagingTexture> staging_texture);
+   void FlushEFBCopy(TCacheEntry* entry);
++  static bool IsEFBCopyFinished(const TCacheEntry& entry, int frame);
+ 
+   // Returns a staging texture of the maximum EFB copy size.
+   std::unique_ptr<AbstractStagingTexture> GetEFBCopyStagingTexture();
+@@ -422,6 +435,20 @@ private:
    // It's valid for textures to be in here after they've been invalidated
    std::array<RcTcacheEntry, 8> m_bound_textures{};
  

@@ -740,6 +740,7 @@ impl Ventana {
             Accion::Vsync(b) => self.e.ajustes.vsync = b,
             Accion::Filtro(b) => self.e.ajustes.filtro = b,
             Accion::Suavizado(b) => self.e.ajustes.suavizado = b,
+            Accion::Barras(b) => self.e.ajustes.barras = b,
             Accion::OcultarRaton(b) => self.e.ajustes.ocultar_raton = b,
             Accion::OcultarMando(b) => self.e.ajustes.ocultar_mando = b,
             Accion::Nieve(b) => self.e.ajustes.nieve = b,
