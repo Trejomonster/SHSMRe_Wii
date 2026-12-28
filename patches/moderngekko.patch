@@ -3840,10 +3840,10 @@ index 0000000..3f36187
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..041820c
+index 0000000..3dd66a6
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1300 @@
+@@ -0,0 +1,1301 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -3990,7 +3990,8 @@ index 0000000..041820c
 +}
 +
 +// The computers of the game: the window on their screen and the keyboard to write in it. The pointer is a hand there,
-+// or an arrow over what can be clicked, and it belongs to the HUD itself.
++// or an arrow over what can be clicked, and it belongs to the HUD itself. Some things that are opened by hand,
++// like a box with drawers, have the same page.
 +constexpr u32 HUD_FOCUS = 0x1DA4;
 +constexpr u32 FOCUS_PAGE_OBJECT = 0x14;
 +constexpr u32 FOCUS_BUTTON = 0x18;

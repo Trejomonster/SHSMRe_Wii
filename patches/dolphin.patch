@@ -5584,10 +5584,10 @@ index 0000000000..302283ac16
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
 new file mode 100644
-index 0000000000..31b2245eea
+index 0000000000..a0b4a163c3
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
-@@ -0,0 +1,1961 @@
+@@ -0,0 +1,1962 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/Unified.h"
@@ -6608,7 +6608,8 @@ index 0000000000..31b2245eea
 +                 !(s_tabs && (m_keys[name] == TURN_LEFT || m_keys[name] == TURN_RIGHT)) && std::ranges::find(MENU_KEYS, m_keys[name]) == MENU_KEYS.end();
 +        };
 +        press(WII_A, key("Click 0") || other(KEY_ACTION));
-+        press(WII_B, key("Click 1"));
++        // The boxes and drawers that are opened by hand have the page of the computers.
++        press(WII_B, key("Click 1") || m_click_grabs);
 +        press(WII_2, key("DELETE"));
 +        press(WII_MINUS, other(KEY_PHONE) || (escape && m_escape_in_menu) ||
 +                             (pause_goes_back && pause && m_pause_in_menu));
