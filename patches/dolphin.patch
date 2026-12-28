@@ -29,7 +29,7 @@ index 7a0a7d5dd0..9411591358 100644
  [Video_Settings]
  SafeTextureCacheColorSamples = 512
 diff --git a/GXRuntime/include/core/cpu.h b/GXRuntime/include/core/cpu.h
-index e242b00259..047101b999 100644
+index e242b00259..214cda962a 100644
 --- a/GXRuntime/include/core/cpu.h
 +++ b/GXRuntime/include/core/cpu.h
 @@ -34,7 +34,7 @@ extern "C" {
@@ -70,7 +70,7 @@ index e242b00259..047101b999 100644
  
  typedef void (*PPCMemWriteJournal)(u32 offset, u32 size, void* user);
  extern PPCMemWriteJournal g_mem_write_journal;
-@@ -200,6 +208,131 @@ static GXRUNTIME_ALWAYS_INLINE void clear_matching_reservation(CPUState* cpu, u3
+@@ -200,6 +208,132 @@ static GXRUNTIME_ALWAYS_INLINE void clear_matching_reservation(CPUState* cpu, u3
          cpu->reserve_valid = false;
  }
  
@@ -106,6 +106,7 @@ index e242b00259..047101b999 100644
 +bool ppc_native_inflate_fast(CPUState* cpu, u32 messages);
 +bool ppc_native_adler32(CPUState* cpu);
 +bool ppc_native_inflate_table(CPUState* cpu);
++bool ppc_native_skin(CPUState* cpu, u32 bones);
 +static GXRUNTIME_ALWAYS_INLINE bool ppc_native_memmove(CPUState* cpu, u32 to, u32 from, u32 size) {
 +    if (!ppc_flat_is_ram(to) || !ppc_flat_is_ram(from) || size > 0x4000000u ||
 +        !ppc_flat_is_ram(to + size) || !ppc_flat_is_ram(from + size))
@@ -202,7 +203,7 @@ index e242b00259..047101b999 100644
  static GXRUNTIME_ALWAYS_INLINE u64 mem_read64(CPUState* cpu, u32 addr) {
      u8* ptr = get_ram_ptr(cpu, addr, 8, NULL);
      if (ptr == NULL) {
-@@ -295,6 +428,7 @@ static GXRUNTIME_ALWAYS_INLINE void mem_write8(CPUState* cpu, u32 addr, u8 value
+@@ -295,6 +429,7 @@ static GXRUNTIME_ALWAYS_INLINE void mem_write8(CPUState* cpu, u32 addr, u8 value
      if (g_mem_write_journal && offset != (u32)-1) g_mem_write_journal(offset, 1, g_mem_write_journal_user);
      *ptr = value;
  }
@@ -210,7 +211,7 @@ index e242b00259..047101b999 100644
  
  #undef GXRUNTIME_ALWAYS_INLINE
  
-@@ -371,6 +505,12 @@ void ppc_cache_control(CPUState* cpu, u8 operation, u32 ea, u32 cia);
+@@ -371,6 +506,12 @@ void ppc_cache_control(CPUState* cpu, u8 operation, u32 ea, u32 cia);
  
  bool ppc_add_overflowed(u32 a, u32 b, u32 result);
  bool ppc_trap_condition(u8 to, u32 a, u32 b);
@@ -223,7 +224,7 @@ index e242b00259..047101b999 100644
  void ppc_set_xer_ov(CPUState* cpu, bool ov);
  void ppc_take_exception(CPUState* cpu, u32 exception, u32 vector, u32 srr0, u32 srr1_info);
  void ppc_program_exception(CPUState* cpu, u32 cause, u32 cia);
-@@ -398,13 +538,18 @@ extern bool g_ppc_lazy_fp_enabled;
+@@ -398,13 +539,18 @@ extern bool g_ppc_lazy_fp_enabled;
  bool ppc_fp_raise_unavailable(CPUState* cpu, u32 cia);
  
  static inline bool ppc_fp_available_inline(CPUState* cpu, u32 cia) {
@@ -243,7 +244,7 @@ index e242b00259..047101b999 100644
  void ppc_dsi_exception(CPUState* cpu, u32 ea, u32 cia, u32 dsisr);
  void ppc_alignment_exception(CPUState* cpu, u32 ea, u32 cia);
  u32 ppc_mftb(CPUState* cpu, u16 tbr, u32 cia);
-@@ -429,8 +574,8 @@ static inline bool ppc_psq_load_inline(CPUState* cpu, u8 frD, u32 ea, bool w,
+@@ -429,8 +575,8 @@ static inline bool ppc_psq_load_inline(CPUState* cpu, u8 frD, u32 ea, bool w,
                                         u8 gqr_index, bool indexed, u32 cia) {
      const u32 gqr = cpu->gqr[gqr_index & 7u];
      if (((gqr >> 16) & 7u) == 0u && (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u)) {
@@ -254,7 +255,7 @@ index e242b00259..047101b999 100644
          return true;
      }
      return ppc_psq_load(cpu, frD, ea, w, gqr_index, indexed, cia);
-@@ -440,13 +585,16 @@ static inline bool ppc_psq_store_inline(CPUState* cpu, u8 frS, u32 ea, bool w,
+@@ -440,13 +586,16 @@ static inline bool ppc_psq_store_inline(CPUState* cpu, u8 frS, u32 ea, bool w,
                                          u8 gqr_index, bool indexed, u32 cia) {
      const u32 gqr = cpu->gqr[gqr_index & 7u];
      if ((gqr & 7u) == 0u && (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u)) {
@@ -902,15 +903,16 @@ index 7b4b11ab14..0a0a41ac18 100644
  // Return from an intercepted call to its caller.
  static inline void hle_return(CPUState* c) { c->pc = c->lr; }
 diff --git a/GXRuntime/src/core/cpu.c b/GXRuntime/src/core/cpu.c
-index 345b9602dd..cf9901ab26 100644
+index 345b9602dd..a00af99575 100644
 --- a/GXRuntime/src/core/cpu.c
 +++ b/GXRuntime/src/core/cpu.c
-@@ -118,6 +118,26 @@ void ppc_lazy_fp_set_enabled(bool enabled) {
+@@ -118,6 +118,27 @@ void ppc_lazy_fp_set_enabled(bool enabled) {
     is not linked and cannot hold the definition. */
  unsigned dolrecomp_call_depth = 0;
  
 +#if defined(PPC_FLAT_MEMORY)
 +#include "cpu_inflate.inc"
++#include "cpu_skin.inc"
 +u64 ppc_flat_read_slow(CPUState* cpu, u32 addr, u8 size, u32 cia) {
 +    if (cia)
 +        cpu->pc = cia;
@@ -932,7 +934,7 @@ index 345b9602dd..cf9901ab26 100644
  bool ppc_fp_raise_unavailable(CPUState* cpu, u32 cia) {
      ppc_take_exception(cpu, PPC_EXC_FP_UNAVAILABLE, PPC_VECTOR_FP_UNAVAILABLE, cia, 0);
      return false;
-@@ -141,10 +161,52 @@ bool ppc_host_call(CPUState* cpu, u32 address) {
+@@ -141,10 +162,52 @@ bool ppc_host_call(CPUState* cpu, u32 address) {
      return cpu->host_call ? cpu->host_call(cpu, address) : false;
  }
  
@@ -985,7 +987,7 @@ index 345b9602dd..cf9901ab26 100644
  void ppc_dsi_exception(CPUState* cpu, u32 ea, u32 cia, u32 dsisr) {
      cpu->dar = ea;
      cpu->dsisr = dsisr;
-@@ -157,10 +219,14 @@ void ppc_alignment_exception(CPUState* cpu, u32 ea, u32 cia) {
+@@ -157,10 +220,14 @@ void ppc_alignment_exception(CPUState* cpu, u32 ea, u32 cia) {
  }
  
  u32 ppc_mftb(CPUState* cpu, u16 tbr, u32 cia) {
@@ -1002,7 +1004,7 @@ index 345b9602dd..cf9901ab26 100644
  
      ppc_program_exception(cpu, PPC_PROGRAM_ILLEGAL, cia);
      return 0;
-@@ -191,10 +257,16 @@ static u32 psq_type_size(u8 type) {
+@@ -191,10 +258,16 @@ static u32 psq_type_size(u8 type) {
   *  - Quantization: round the lane to f32 first, multiply by the f32
   *    power-of-two scale, clamp in f32, truncate. NaN quantizes to 0
   *    (matching SType(NaN-after-clamp) in release Dolphin on arm64). */
@@ -1020,7 +1022,7 @@ index 345b9602dd..cf9901ab26 100644
  }
  
  static f64 psq_load_value(CPUState* cpu, u32 ea, u8 type, s32 scale) {
-@@ -215,7 +287,7 @@ static f64 psq_load_value(CPUState* cpu, u32 ea, u8 type, s32 scale) {
+@@ -215,7 +288,7 @@ static f64 psq_load_value(CPUState* cpu, u32 ea, u8 type, s32 scale) {
  }
  
  static s64 psq_quantize_int(f64 value, s64 min_value, s64 max_value, s32 scale) {
@@ -1029,7 +1031,7 @@ index 345b9602dd..cf9901ab26 100644
      if (isnan(conv))
          return 0;
      if (conv <= (f32)min_value)
-@@ -262,13 +334,13 @@ bool ppc_psq_load(CPUState* cpu, u8 frD, u32 ea, bool w, u8 gqr_index, bool inde
+@@ -262,13 +335,13 @@ bool ppc_psq_load(CPUState* cpu, u8 frD, u32 ea, bool w, u8 gqr_index, bool inde
      u8 type = (u8)((gqr >> 16) & 7u);
      u32 size = psq_type_size(type);
      if (size == 0) { /* invalid GQR type: both lanes read as 0.0 */
@@ -1047,7 +1049,7 @@ index 345b9602dd..cf9901ab26 100644
      return true;
  }
  
-@@ -283,12 +355,20 @@ bool ppc_psq_store(CPUState* cpu, u8 frS, u32 ea, bool w, u8 gqr_index, bool ind
+@@ -283,12 +356,20 @@ bool ppc_psq_store(CPUState* cpu, u8 frS, u32 ea, bool w, u8 gqr_index, bool ind
      if (size == 0) /* invalid GQR type: nothing is stored */
          return true;
  
@@ -1952,6 +1954,156 @@ index a73f961a03..17095fcaeb 100644
      return true;
  }
  
+diff --git a/GXRuntime/src/core/cpu_skin.inc b/GXRuntime/src/core/cpu_skin.inc
+new file mode 100644
+index 0000000000..10d779dabf
+--- /dev/null
++++ b/GXRuntime/src/core/cpu_skin.inc
+@@ -0,0 +1,144 @@
++/* Moves the vertices of a character with its bones, like the three loops that RenderWare has for up to two, three and
++ * four bones per vertex. It does the same operations in the same order, a whole vector at a time. */
++#ifndef GXRUNTIME_CPU_SKIN_INC
++#define GXRUNTIME_CPU_SKIN_INC
++
++#include "core/cpu.h"
++
++#include <string.h>
++
++typedef float skin_vector __attribute__((vector_size(16)));
++
++static inline __attribute__((always_inline)) skin_vector skin_load_floats(const u8* at) {
++    typedef u8 bytes __attribute__((vector_size(16)));
++    bytes b;
++    memcpy(&b, at, 16);
++    b = __builtin_shufflevector(b, b, 3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
++    return (skin_vector)b;
++}
++
++/* `type` is one of a quantization register: 0 for floats, 6 and 7 for signed 8 and 16 bits. */
++static inline __attribute__((always_inline)) skin_vector skin_load(const u8* at, u32 type, float scale) {
++    if (type == 0)
++        return skin_load_floats(at);
++    if (type == 7) {
++        const skin_vector v = {(s16)(at[0] << 8 | at[1]), (s16)(at[2] << 8 | at[3]), (s16)(at[4] << 8 | at[5]), 0};
++        return v * scale;
++    }
++    const skin_vector v = {(s8)at[0], (s8)at[1], (s8)at[2], 0};
++    return v * scale;
++}
++
++static inline __attribute__((always_inline)) void skin_store(u8* at, skin_vector v, u32 type, float scale) {
++    if (type == 0) {
++        for (u32 i = 0; i < 3; ++i) {
++            u32 n;
++            const float value = v[i];
++            memcpy(&n, &value, 4);
++            /* The console has no denormals here. */
++            write_be32(at + 4 * i, (n & 0x7F800000u) ? n : (n & 0x80000000u));
++        }
++        return;
++    }
++    const float low = type == 7 ? -32768.0f : -128.0f, high = type == 7 ? 32767.0f : 127.0f;
++    v *= scale;
++    for (u32 i = 0; i < 3; ++i) {
++        const float value = v[i];
++        const s32 n = value != value ? 0 : value <= low ? (s32)low : value >= high ? (s32)high : (s32)value;
++        if (type == 7) {
++            at[2 * i] = (u8)((u32)n >> 8);
++            at[2 * i + 1] = (u8)n;
++        } else {
++            at[i] = (u8)n;
++        }
++    }
++}
++
++static inline __attribute__((always_inline)) float skin_power(s32 exponent) {
++    const u32 n = (u32)(127 + exponent) << 23;
++    float value;
++    memcpy(&value, &n, 4);
++    return value;
++}
++
++static inline __attribute__((always_inline)) bool skin_range(u32 from, u64 size) {
++    return size < 0x4000000u && ppc_flat_is_ram(from) && ppc_flat_is_ram(from + (u32)size);
++}
++
++/* r3 has the matrices, r4 the bones and weights and r5 what to move. Returns false, having done nothing, when the
++ * original has to do it. */
++bool ppc_native_skin(CPUState* ctx, u32 bones) {
++    const u32 matrices = ctx->gpr[3];
++    if (!skin_range(matrices, 256 * 64) || !skin_range(ctx->gpr[4], 48) || !skin_range(ctx->gpr[5], 32))
++        return false;
++    const u8* const skin = ppc_flat_pointer(ctx, ctx->gpr[4]);
++    const u8* const what = ppc_flat_pointer(ctx, ctx->gpr[5]);
++    const u32 weights_at = read_be32(skin + 36), indices_at = read_be32(skin + 40);
++    const u32 to_at = read_be32(what), normals_to_at = read_be32(what + 4);
++    const u32 from_at = read_be32(what + 8), normals_from_at = read_be32(what + 12);
++    const u32 size = read_be32(what + 16), normal_size = read_be32(what + 20), gap = read_be32(what + 24);
++    const u32 count = read_be32(what + 28);
++    const u32 types = ctx->gqr[6], normal_types = ctx->gqr[7];
++    const u32 type = types & 7u, normal_type = normal_types & 7u;
++    const u32 type_size = type == 0 ? 4 : type == 7 ? 2 : type == 6 ? 1 : 0;
++    const u32 normal_type_size = normal_type == 0 ? 4 : normal_type == 7 ? 2 : normal_type == 6 ? 1 : 0;
++    if (count == 0 || count > 0x10000u || gap > 0x1000u || (ctx->gqr[5] >> 16) != 0x0704u ||
++        type_size == 0 || normal_type_size == 0 || size != type_size || normal_size != normal_type_size ||
++        ((types >> 16) & 7u) != type || ((normal_types >> 16) & 7u) != normal_type)
++        return false;
++    const u32 stride = 3 * size, normal_stride = 3 * normal_size + gap;
++    if (!skin_range(weights_at, (u64)count * bones) || !skin_range(indices_at, (u64)count * bones) ||
++        !skin_range(to_at, (u64)count * stride + 16) || !skin_range(from_at, (u64)count * stride + 16) ||
++        !skin_range(normals_to_at, (u64)count * normal_stride + 16) ||
++        !skin_range(normals_from_at, (u64)count * normal_stride + 16))
++        return false;
++#define SKIN_EXPONENT(x) ((s32)((x) << 26) >> 26)
++    const float load_scale = skin_power(-SKIN_EXPONENT(types >> 24)), store_scale = skin_power(SKIN_EXPONENT(types >> 8));
++    const float normal_load_scale = skin_power(-SKIN_EXPONENT(normal_types >> 24));
++    const float normal_store_scale = skin_power(SKIN_EXPONENT(normal_types >> 8));
++#undef SKIN_EXPONENT
++    const u8* const bone = ppc_flat_pointer(ctx, matrices);
++    const u8 *weight = ppc_flat_pointer(ctx, weights_at), *index = ppc_flat_pointer(ctx, indices_at);
++    const u8 *from = ppc_flat_pointer(ctx, from_at), *normal_from = ppc_flat_pointer(ctx, normals_from_at);
++    u8 *to = ppc_flat_pointer(ctx, to_at), *normal_to = ppc_flat_pointer(ctx, normals_to_at);
++#pragma clang loop unroll(disable)
++    for (u32 n = 0; n < count; ++n) {
++        const skin_vector p = skin_load(from, type, load_scale), d = skin_load(normal_from, normal_type, normal_load_scale);
++        const skin_vector x = {p[0], p[0], p[0], p[0]}, y = {p[1], p[1], p[1], p[1]}, z = {p[2], p[2], p[2], p[2]};
++        const skin_vector dx = {d[0], d[0], d[0], d[0]}, dy = {d[1], d[1], d[1], d[1]}, dz = {d[2], d[2], d[2], d[2]};
++        skin_vector place = {0}, normal = {0};
++        for (u32 k = 0; k < bones; ++k) {
++            /* The first bone without weight is the end. */
++            if (k != 0 && weight[k] == 0)
++                break;
++            const float share = (float)weight[k] * (1.0f / 128);
++            const u8* const m = bone + 64 * (u32)index[k];
++            const skin_vector a = skin_load_floats(m), b = skin_load_floats(m + 16), c = skin_load_floats(m + 32);
++            skin_vector moved = a * x + skin_load_floats(m + 48);
++            moved = b * y + moved;
++            moved = c * z + moved;
++            skin_vector turned = a * dx;
++            turned = b * dy + turned;
++            turned = c * dz + turned;
++            if (k == 0) {
++                place = moved * share;
++                normal = turned * share;
++            } else {
++                place = moved * share + place;
++                normal = turned * share + normal;
++            }
++        }
++        skin_store(normal_to, normal, normal_type, normal_store_scale);
++        skin_store(to, place, type, store_scale);
++        weight += bones;
++        index += bones;
++        from += stride;
++        to += stride;
++        normal_from += normal_stride;
++        normal_to += normal_stride;
++    }
++    ctx->downcount -= 40 * (s64)count;
++    return true;
++}
++
++#endif /* GXRUNTIME_CPU_SKIN_INC */
 diff --git a/GXRuntime/src/hle/hle_core.c b/GXRuntime/src/hle/hle_core.c
 index 000f556dfa..58d0eb5827 100644
 --- a/GXRuntime/src/hle/hle_core.c
@@ -5584,10 +5736,10 @@ index 0000000000..302283ac16
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
 new file mode 100644
-index 0000000000..a0b4a163c3
+index 0000000000..1cf0743def
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
-@@ -0,0 +1,1962 @@
+@@ -0,0 +1,1995 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/Unified.h"
@@ -5662,6 +5814,7 @@ index 0000000000..a0b4a163c3
 +std::atomic<Screen> s_screen = Screen::Gameplay;
 +std::atomic<unsigned int> s_holders = 0;
 +std::atomic<Prompt> s_prompt = Prompt::None;
++std::atomic<bool> s_pushed = false;
 +std::atomic<bool> s_tapping = false;
 +// The right stick as the gamepad reports it, and where it wants the pointer.
 +std::atomic<float> s_view_x = 0;
@@ -5901,6 +6054,10 @@ index 0000000000..a0b4a163c3
 +constexpr auto TAP_INTERVAL = std::chrono::milliseconds(350);
 +constexpr float SHAKE_STICK = 0.6f;
 +constexpr float SHAKE_MOUSE = 60.0f;  // Pixels.
++// How far up the mouse pushes the wheelchair, and what is a new movement.
++constexpr float PUSH_MOUSE = 80.0f;
++constexpr auto PUSH_PAUSE = std::chrono::milliseconds(150);
++constexpr auto PUSH_INTERVAL = std::chrono::milliseconds(300);
 +constexpr float VIRTUAL_MOUSE_SPEED = 2000.0f;
 +// What tilts an object as far as it goes, from straight.
 +constexpr float TILT_MOUSE = 450.0f;  // Pixels.
@@ -6769,6 +6926,8 @@ index 0000000000..a0b4a163c3
 +      m_tap_time = now;
 +      if (prompt == Prompt::ShelfLeft || prompt == Prompt::ShelfRight)
 +        StartThrow(prompt == Prompt::ShelfLeft ? THROW_LEFT : THROW_RIGHT, now);
++      if (prompt == Prompt::Wheelchair && s_active_style != Style::Keyboard)
++        s_pushed = true;
 +    }
 +    m_prompt_held = held;
 +    s_tapping = prompt == Prompt::Climb && m_tapping && now - m_tap_time < TAP_INTERVAL;
@@ -6822,6 +6981,23 @@ index 0000000000..a0b4a163c3
 +    m_tilt_y = std::clamp(m_object_tilt[1] + stick[1], -1.f, 1.f);
 +  }
 +
++  // Down is only the hand coming back for the next push.
++  void UpdatePush(const std::array<float, 2>& mouse, Clock::time_point now)
++  {
++    const float up = -mouse[1];
++    if (s_prompt != Prompt::Wheelchair || up < 0 || now - m_push_moved > PUSH_PAUSE)
++      m_push_run = 0;
++    if (s_prompt != Prompt::Wheelchair || up <= std::abs(mouse[0]))
++      return;
++    m_push_moved = now;
++    m_push_run += up;
++    if (m_push_run < PUSH_MOUSE || now - m_push_time < PUSH_INTERVAL)
++      return;
++    m_push_run = 0;
++    m_push_time = now;
++    s_pushed = true;
++  }
++
 +  void UpdateThrows(const Core::Device* keyboard, float elapsed, Clock::time_point now)
 +  {
 +    // Sideways, and up and down.
@@ -6845,6 +7021,7 @@ index 0000000000..a0b4a163c3
 +               s_virtual_mouse_y * VIRTUAL_MOUSE_SPEED * elapsed};
 +    }
 +    UpdateTilt(mouse, elapsed);
++    UpdatePush(mouse, now);
 +    for (std::size_t i = 0; i != mouse.size(); ++i)
 +    {
 +      float& run = m_mouse_run[i];
@@ -7129,6 +7306,9 @@ index 0000000000..a0b4a163c3
 +  std::array<Grip, 4> m_grips{};
 +  std::mt19937 m_random{std::random_device{}()};
 +  Clock::time_point m_throw_start{};
++  float m_push_run = 0;
++  Clock::time_point m_push_moved{};
++  Clock::time_point m_push_time{};
 +  std::chrono::milliseconds m_throw_interval{0};
 +  int m_throw = THROW_FRONT;
 +  bool m_menu_pointer_used = false;
@@ -7226,6 +7406,11 @@ index 0000000000..a0b4a163c3
 +bool IsTapping()
 +{
 +  return s_tapping;
++}
++
++bool TakePush()
++{
++  return s_pushed.exchange(false);
 +}
 +
 +void SetCanGrab(bool can_grab)
@@ -7552,10 +7737,10 @@ index 0000000000..a0b4a163c3
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
 new file mode 100644
-index 0000000000..559853c536
+index 0000000000..214a5459b2
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,246 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -7639,9 +7824,14 @@ index 0000000000..559853c536
 +  ShelfRight,
 +  // Someone grabs the player through a door, and a single shake up and down is enough.
 +  Door,
++  // The player is in a wheelchair. Each press of the action button, or each time that the mouse goes up,
++  // pushes its wheels.
++  Wheelchair,
 +};
 +void SetPrompt(Prompt prompt);
 +bool IsTapping();
++// Whether the wheels were pushed since the last time.
++bool TakePush();
 +void SetScreen(Screen screen);
 +// Whether the hand is on something that it can hold, or already holds it.
 +void SetCanGrab(bool can_grab);

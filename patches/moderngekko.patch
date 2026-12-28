@@ -3580,12 +3580,13 @@ index 0000000..e5fa5fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.cpp b/src/runtime/prompts.cpp
 new file mode 100644
-index 0000000..88e9f6e
+index 0000000..7737c2a
 --- /dev/null
 +++ b/src/runtime/prompts.cpp
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,295 @@
 +#include "prompts.hpp"
 +
++#include <algorithm>
 +#include <array>
 +#include <span>
 +#include <string>
@@ -3615,6 +3616,12 @@ index 0000000..88e9f6e
 +constexpr u32 SHELF_PAGE = 63;
 +constexpr u32 SHELF_LEFT_CONTAINER = 0x900B82E0;
 +constexpr u32 SHELF_RIGHT_CONTAINER = 0x900B8610;
++constexpr u32 WHEELCHAIR_PAGE = 60;
++constexpr u32 WHEELCHAIR_CONTAINER = 0x900B6580;
++// Its last drawings, of the player and of the arrow. With the mouse, they are the mouse and an arrow that goes up.
++// With a gamepad, the button and the same one pressed.
++constexpr u32 WHEELCHAIR_PLAYER = 0x900B6BB0;
++constexpr u32 WHEELCHAIR_ARROW = 0x900B6870;
 +// A line of text to make others like it.
 +constexpr u32 TEXT_MODEL = 0x900B8250;
 +// The drawings for an enemy in front, which are the mouse or the stick going up and down.
@@ -3642,6 +3649,15 @@ index 0000000..88e9f6e
 +constexpr u32 NOTHING_COUNT = 16;
 +constexpr u32 NOTHINGS_SIZE = NOTHING_COUNT * PIECE_SIZE;
 +
++constexpr u32 WHEELCHAIR_PIECES = MEMORY + 0x5000;
++constexpr u32 WHEELCHAIR_NOTHINGS = WHEELCHAIR_PIECES + 2 * PIECE_SIZE;
++
++// The game sets the first one in every frame that the wheelchair can be pushed, and takes the push from the second
++// one. See game_patches.py.
++constexpr u32 IN_WHEELCHAIR = 0x80002340;
++constexpr u32 PUSH_WHEELS = 0x80002344;
++constexpr unsigned int RIDING_FRAMES = 30;
++
 +constexpr u32 HELD_RIGHT = 4;
 +constexpr u32 HELD_BOTTOM = 2;
 +constexpr u32 ALIGN_RIGHT = 2;
@@ -3649,6 +3665,10 @@ index 0000000..88e9f6e
 +// Keys go down and up this many frames apart.
 +constexpr unsigned int PRESS_FRAMES = 7;
 +constexpr unsigned int SHAKE_FRAMES = 14;
++// The mouse shows up, slides, waits and fades away.
++constexpr float SLIDE_SHOW = 6, SLIDE_MOVE = 24, SLIDE_WAIT = 8, SLIDE_FADE = 8;
++constexpr unsigned int SLIDE_FRAMES = 54;
++constexpr float SLIDE_HEIGHT = 56;
 +
 +// 0 if it isn't on the screen.
 +u32 FindShown(u32 hud, u32 page)
@@ -3798,9 +3818,57 @@ index 0000000..88e9f6e
 +    put(DOOR_PAGE, door, shakes, NOTHINGS + 3 * NOTHINGS_SIZE);
 +  }
 +
++  const u32 wheelchair = WHEELCHAIR_CONTAINER + shift;
++  if (Read(wheelchair) == CLASS_CONTAINER && Read(WHEELCHAIR_PLAYER + shift) == CLASS_IMAGE)
++  {
++    constexpr std::array<u32, 2> pieces = {WHEELCHAIR_PIECES, WHEELCHAIR_PIECES + PIECE_SIZE};
++    constexpr std::array<u32, 2> models = {WHEELCHAIR_PLAYER, WHEELCHAIR_ARROW};
++    std::array<Place, 2> places;
++    std::array<float, 2> alphas;
++    if (Unified::GetActiveStyle() == Unified::Style::Keyboard)
++    {
++      const float frame = float(m_frames % SLIDE_FRAMES);
++      const float moved = std::clamp((frame - SLIDE_SHOW) / SLIDE_MOVE, 0.f, 1.f);
++      const float gone = (frame - SLIDE_SHOW - SLIDE_MOVE - SLIDE_WAIT) / SLIDE_FADE;
++      const float alpha = std::clamp(std::min(frame / SLIDE_SHOW, 1 - gone), 0.f, 1.f);
++      places = {Place{95, SLIDE_HEIGHT * moved * moved * (3 - 2 * moved), 90, 90}, Place{0, 8, 130, 130}};
++      alphas = {alpha, alpha * (0.4f + 0.6f * moved)};
++    }
++    else
++    {
++      places.fill({50, 25, 100, 100});
++      alphas = {pressed ? 0.f : 1.f, pressed ? 1.f : 0.f};
++    }
++    for (std::size_t i = 0; i != pieces.size(); ++i)
++    {
++      if (!is_ready(pieces[i], wheelchair))
++        Copy(WHEELCHAIR_PLAYER + shift, pieces[i], wheelchair, places[i]);
++      Set(pieces[i] + IMAGE_TEXTURE, Read(models[i] + shift + IMAGE_TEXTURE));
++      WriteFloat(pieces[i] + PIECE_WIDTH, places[i].width);
++      WriteFloat(pieces[i] + PIECE_HEIGHT, places[i].height);
++      WriteFloat(pieces[i] + PIECE_RIGHT, places[i].right);
++      WriteFloat(pieces[i] + PIECE_BOTTOM, places[i].bottom);
++      WriteFloat(pieces[i] + PIECE_ALPHA, alphas[i]);
++    }
++    put(WHEELCHAIR_PAGE, wheelchair, pieces, WHEELCHAIR_NOTHINGS);
++  }
++
++  if (Read(IN_WHEELCHAIR))
++  {
++    Write(IN_WHEELCHAIR, 0);
++    m_riding = RIDING_FRAMES;
++  }
++  else if (m_riding)
++  {
++    --m_riding;
++  }
++  if (Unified::TakePush() && m_riding)
++    Set(PUSH_WHEELS, 1);
++
 +  const bool climbing = Read(PLAYER_CLIMBING) >> 24 != 0;
 +  const auto side = [&](u32 container) { return Read(container + shift + PIECE_SHOWN) != 0; };
-+  Unified::SetPrompt(climbing                             ? Unified::Prompt::Climb :
++  Unified::SetPrompt(m_riding                             ? Unified::Prompt::Wheelchair :
++                     climbing                             ? Unified::Prompt::Climb :
 +                     FindShown(hud, DOOR_PAGE)            ? Unified::Prompt::Door :
 +                     !FindShown(hud, SHELF_PAGE)          ? Unified::Prompt::None :
 +                     side(SHELF_RIGHT_CONTAINER)          ? Unified::Prompt::ShelfRight :
@@ -3813,17 +3881,17 @@ index 0000000..88e9f6e
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.hpp b/src/runtime/prompts.hpp
 new file mode 100644
-index 0000000..3f36187
+index 0000000..06f5b0c
 --- /dev/null
 +++ b/src/runtime/prompts.hpp
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,23 @@
 +#pragma once
 +
 +#include <cstdint>
 +
 +namespace moderngekko {
 +// What the game asks for by drawing someone who waves the Wii Remote: climbing faster, knocking a shelf down
-+// and getting rid of who grabs the player through a door. The keys and buttons for it take the place of those
++// getting rid of who grabs the player through a door and pushing the wheels of a wheelchair. The keys and buttons for it take the place of those
 +// drawings, and do the same.
 +class Prompts
 +{
@@ -3836,6 +3904,8 @@ index 0000000..3f36187
 +
 +private:
 +  unsigned int m_frames = 0;
++  // How many more frames the player is taken to be in the wheelchair.
++  unsigned int m_riding = 0;
 +};
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp

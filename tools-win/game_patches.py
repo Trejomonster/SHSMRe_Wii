@@ -59,6 +59,16 @@ def EXACTO(d, a, b, o):
             const f64 exacto = dolrecomp_f32_from_bits(mem_read32(ctx, 0x800023F0u + (ctx->gpr[29] - 0x804576A0u) / 100 * 8 + %d));
             if (exacto > pixel && exacto < pixel + 1) ctx->ps[%d].fpr = exacto;
         }""" % (d, o, d))
+# Lee y escribe los numeros con decimales de la consola, que van al reves.
+def NIEVE(codigo):
+    return """{
+#define DECIMAL(p) ({ u32 n_; memcpy(&n_, (p), 4); n_ = __builtin_bswap32(n_); float d_; memcpy(&d_, &n_, 4); d_; })
+#define PONER(p, v) do { float d_ = (v); u32 n_; memcpy(&n_, &d_, 4); n_ = __builtin_bswap32(n_); memcpy((p), &n_, 4); } while (0)
+#pragma clang fp contract(off)""" + codigo + """
+#undef DECIMAL
+#undef PONER
+        }
+        """
 CAMBIOS = [
     # La mano apunta con la linterna a lo que hay bajo el puntero, y al pasar del borde de un mueble a la
     # pared del fondo esa distancia corre 14 metros por segundo: el haz daba tirones al girar. Aqui la sigue
@@ -183,6 +193,176 @@ CAMBIOS = [
             ctx->gpr[28] += ancho * faltan; ctx->downcount -= 20 * (s64)faltan;
         }
         ctx->gpr[4] = ctx->gpr[28] | ctx->gpr[28];"""),
+    # La raiz cuadrada, que el juego calcula bit a bit. El procesador del PC da lo mismo de una vez.
+    (0x801A5E94, 'stwu     r1, -32(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-32);',
+     'if (ctx->ps[1].fpr >= 2.2250738585072014e-308 && ctx->ps[1].fpr <= 1.7976931348623157e308) {'
+     ' ctx->ps[1].fpr = sqrt(ctx->ps[1].fpr); ctx->downcount -= 20; ctx->pc = ctx->lr & ~3u; return; }'
+     ' u32 ea = ctx->gpr[1] + (u32)(s32)(-32);'),
+    # La nieve: miles de copos que el juego repasa uno a uno en cada imagen. Aqui van seguidos todos menos el ultimo, que
+    # lo hace el juego y deja los registros como espera, y los que necesitan un numero al azar, que son pocos.
+    # Primero los mueve, y da la vuelta a los que se salen de la caja que rodea a la camara.
+    (0x8008D9A8, 'lhz     r3, 14(r24)', 'u32 ea = ctx->gpr[24] + (u32)(s32)(14);', NIEVE("""
+        const s32 ultimo = (s32)mem_read32(ctx, ctx->gpr[18] + 56) - 1;
+        const u32 indice = ctx->gpr[23];
+        if ((s32)indice < ultimo && ppc_flat_is_ram(ctx->gpr[24]) && ppc_flat_is_ram(ctx->gpr[24] + 16 * (u32)(ultimo - (s32)indice))) {
+            float viento[256][3];
+            for (u32 i = 0; i < 768; ++i) viento[i / 3][i % 3] = DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[25] + 4 * i));
+            const float menos_x = (float)ctx->ps[23].fpr, menos_z = (float)ctx->ps[25].fpr, mas_x = (float)ctx->ps[26].fpr,
+                        mas_z = (float)ctx->ps[27].fpr, suelo = (float)ctx->ps[28].fpr, caja = (float)ctx->ps[31].fpr;
+            const u32 paso = ctx->gpr[22] & 0xFFFFu;
+            u8* copo = ppc_flat_pointer(ctx, ctx->gpr[24]);
+            u32 i = indice;
+            for (; (s32)i < ultimo; ++i, copo += 16) {
+                float x = DECIMAL(copo), y = DECIMAL(copo + 4), z = DECIMAL(copo + 8);
+                u32 posado = (u32)copo[14] << 8 | copo[15];
+                if (posado == 0) {
+                    const float *uno = viento[copo[13]], *otro = viento[i & 0xFFu];
+                    x += uno[0]; x += otro[0]; y += uno[1]; y += otro[1]; z += uno[2]; z += otro[2];
+                    if (y < suelo) break;
+                    if (x < menos_x) x += caja;
+                    if (z < menos_z) z += caja;
+                    if (x > mas_x) x -= caja;
+                    if (z > mas_z) z -= caja;
+                    PONER(copo, x); PONER(copo + 4, y); PONER(copo + 8, z);
+                } else {
+                    posado = (posado + paso) & 0xFFFFu;
+                    if (posado >= 0x400u || x < menos_x || z < menos_z || x > mas_x || z > mas_z || y < suelo) break;
+                    copo[14] = (u8)(posado >> 8); copo[15] = (u8)posado;
+                }
+            }
+            ctx->gpr[23] = i; ctx->gpr[24] += 16 * (i - indice); ctx->downcount -= 20 * (s64)(i - indice);
+        }""") + 'u32 ea = ctx->gpr[24] + (u32)(s32)(14);'),
+    (0x8008DEE8, 'lhz     r0, 14(r24)', 'u32 ea = ctx->gpr[24] + (u32)(s32)(14);', NIEVE("""
+        const s32 ultimo = (s32)mem_read32(ctx, ctx->gpr[18] + 56) - 1;
+        const u32 indice = ctx->gpr[23];
+        if ((s32)indice < ultimo && ppc_flat_is_ram(ctx->gpr[24]) && ppc_flat_is_ram(ctx->gpr[24] + 16 * (u32)(ultimo - (s32)indice))) {
+            float viento[256][3];
+            for (u32 i = 0; i < 768; ++i) viento[i / 3][i % 3] = DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[30] + 4 * i));
+            const float suelo = DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[18] + 124)), hunde = (float)ctx->ps[21].fpr;
+            const u32 paso = ctx->gpr[22] & 0xFFFFu;
+            u8* copo = ppc_flat_pointer(ctx, ctx->gpr[24]);
+            u32 i = indice;
+            for (; (s32)i < ultimo; ++i, copo += 16) {
+                float x = DECIMAL(copo), y = DECIMAL(copo + 4), z = DECIMAL(copo + 8);
+                u32 posado = (u32)copo[14] << 8 | copo[15];
+                if (posado == 0) {
+                    const float *uno = viento[copo[13]], *otro = viento[i & 0xFFu];
+                    x += uno[0]; x += otro[0]; y += uno[1]; y += otro[1]; z += uno[2]; z += otro[2];
+                    if (y < suelo) { y = suelo; copo[14] = 0; copo[15] = 1; }
+                    PONER(copo, x); PONER(copo + 4, y); PONER(copo + 8, z);
+                } else if (y <= suelo) {
+                    posado = (posado + paso) & 0xFFFFu;
+                    if (posado >= 0x400u) break;
+                    y -= hunde;
+                    PONER(copo + 4, y); copo[14] = (u8)(posado >> 8); copo[15] = (u8)posado;
+                }
+            }
+            ctx->gpr[23] = i; ctx->gpr[24] += 16 * (i - indice); ctx->downcount -= 20 * (s64)(i - indice);
+        }""") + 'u32 ea = ctx->gpr[24] + (u32)(s32)(14);'),
+    # Despues mira si alguno ha llegado a lo que hay debajo, en un mapa de alturas de 256 x 256.
+    (0x800954A8, 'lhz     r0, 14(r7)', 'u32 ea = ctx->gpr[7] + (u32)(s32)(14);', NIEVE("""
+        const u32 nieve = ctx->gpr[3];
+        const s32 faltan = (s32)mem_read32(ctx, nieve + 56) - 1 - (s32)ctx->gpr[8];
+        if (faltan > 0 && ppc_flat_is_ram(ctx->gpr[7]) && ppc_flat_is_ram(ctx->gpr[7] + 16 * (u32)faltan) &&
+            ppc_flat_is_ram(ctx->gpr[9]) && ppc_flat_is_ram(ctx->gpr[9] + 0x20000u)) {
+            const float centro_x = DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[1] + 44)), centro_y = DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[1] + 48)),
+                        centro_z = DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[1] + 52));
+            const float escala = (float)ctx->ps[8].fpr, entre = (float)ctx->ps[5].fpr, alto = (float)ctx->ps[4].fpr, margen = (float)ctx->ps[3].fpr,
+                        fuera = (float)ctx->ps[0].fpr, encima = (float)ctx->ps[2].fpr * DECIMAL(ppc_flat_pointer(ctx, nieve + 168));
+            const u32 sin_fondo = mem_read8(ctx, nieve + 122) == 0;
+            const u8* mapa = ppc_flat_pointer(ctx, ctx->gpr[9]);
+            u8* copo = ppc_flat_pointer(ctx, ctx->gpr[7]);
+            for (s32 i = 0; i < faltan; ++i, copo += 16) {
+                if (copo[14] | copo[15]) continue;
+                const float lado = escala * (DECIMAL(copo) - centro_x), hondo = escala * (DECIMAL(copo + 8) - centro_z);
+                if (!(lado > -1000.0f && lado < 1000.0f && hondo > -1000.0f && hondo < 1000.0f)) continue;
+                const s32 a = (s32)lado + 128, b = (s32)hondo + 128;
+                if (a < 0 || b < 0 || a >= 256 || b >= 256) continue;
+                const u32 sitio = ((u32)a & 3u) | ((u32)b & 3u) << 2 | ((u32)a & ~3u) << 2 | ((u32)b & ~3u) << 8;
+                const u32 mide = (u32)mapa[2 * sitio + 1] << 8 | mapa[2 * sitio];
+                const float suelo = centro_y - (margen + alto * ((float)mide / entre)), y = DECIMAL(copo + 4);
+                if (y < suelo) {
+                    const u32 roza = margen + y > suelo;
+                    if (roza || !(copo[12] & 2u)) {
+                        const float nuevo = suelo + encima;
+                        copo[14] = 0; copo[15] = 1;
+                        PONER(copo + 4, nuevo);
+                        if (!roza) copo[12] |= 4u;
+                    }
+                } else if (mide == 0xFFFFu && sin_fondo) {
+                    copo[14] = 0; copo[15] = 1;
+                    PONER(copo + 4, fuera);
+                    copo[12] |= 4u;
+                }
+                copo[12] |= 2u;
+            }
+            ctx->gpr[8] += (u32)faltan; ctx->gpr[7] += 16 * (u32)faltan; ctx->downcount -= 20 * (s64)faltan;
+        }""") + 'u32 ea = ctx->gpr[7] + (u32)(s32)(14);'),
+    # Y en cada pasada mira cuales se ven y manda tres vertices por copo a la grafica.
+    (0x800965FC, 'or   r4, r27, r27', 'ctx->gpr[4] = ctx->gpr[27] | ctx->gpr[27];', NIEVE("""
+        const s32 faltan = (s32)mem_read32(ctx, ctx->gpr[26] + 56) - 1 - (s32)ctx->gpr[29];
+        if (faltan > 0 && ppc_flat_is_ram(ctx->gpr[27]) && ppc_flat_is_ram(ctx->gpr[27] + 16 * (u32)faltan) && ppc_flat_is_ram(ctx->gpr[30])) {
+            typedef float cuatro __attribute__((vector_size(16)));
+            cuatro vista[4];
+            for (u32 i = 0; i < 16; ++i) vista[i / 4][i % 4] = i % 4 == 3 ? 0.0f : DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[30] + 4 * i));
+            const float cerca = (float)ctx->ps[30].fpr, lejos = (float)ctx->ps[31].fpr, cero = (float)ctx->ps[29].fpr;
+            u8* copo = ppc_flat_pointer(ctx, ctx->gpr[27]);
+            u32 vistos = 0;
+            for (s32 i = 0; i < faltan; ++i, copo += 16) {
+                const float x = DECIMAL(copo), y = DECIMAL(copo + 4), z = DECIMAL(copo + 8);
+                const cuatro xs = {x, x, x, x}, ys = {y, y, y, y}, zs = {z, z, z, z};
+                const cuatro v = vista[2] * zs + (vista[1] * ys + (vista[0] * xs + vista[3]));
+                const u32 se_ve = (u32)((copo[12] & 4u) == 0) & (u32)(v[2] > cerca) & (u32)(v[2] < lejos) & (u32)(v[0] > cero) &
+                                  (u32)(v[0] < v[2]) & (u32)(v[1] > cero) & (u32)(v[1] < v[2]);
+                copo[12] = (u8)((copo[12] & 0xFEu) | se_ve);
+                vistos += se_ve;
+            }
+            ctx->gpr[28] += vistos; ctx->gpr[29] += (u32)faltan; ctx->gpr[27] += 16 * (u32)faltan; ctx->downcount -= 20 * (s64)faltan;
+        }""") + 'ctx->gpr[4] = ctx->gpr[27] | ctx->gpr[27];'),
+    (0x800966BC, 'lbz     r0, 12(r27)', 'u32 ea = ctx->gpr[27] + (u32)(s32)(12);', NIEVE("""
+        const s32 faltan = (s32)mem_read32(ctx, ctx->gpr[26] + 56) - 1 - (s32)ctx->gpr[29];
+        if (faltan > 0 && ctx->gather_pipe && ctx->gpr[6] == 0xCC010000u && ppc_flat_is_ram(ctx->gpr[27]) && ppc_flat_is_ram(ctx->gpr[27] + 16 * (u32)faltan)) {
+            float punta[3][3];
+            for (u32 i = 0; i < 9; ++i) punta[i / 3][i % 3] = DECIMAL(ppc_flat_pointer(ctx, ctx->gpr[1] + 68 - 12 * (i / 3) + 4 * (i % 3)));
+            const u32 brillo = ctx->gpr[31];
+            const u8* copo = ppc_flat_pointer(ctx, ctx->gpr[27]);
+            for (s32 i = 0; i < faltan; ++i, copo += 16) {
+                if (!(copo[12] & 1u)) continue;
+                const float x = DECIMAL(copo), y = DECIMAL(copo + 4), z = DECIMAL(copo + 8);
+                const u8 color = (u8)((63u - (((u32)copo[14] << 8 | copo[15]) >> 4)) * brillo >> 6);
+                u8 orden[48];
+                for (u32 k = 0; k < 3; ++k) {
+                    u8* v = orden + 14 * k;
+                    const float vx = x + punta[k][0], vy = y + punta[k][1], vz = z + punta[k][2];
+                    PONER(v, vx); PONER(v + 4, vy); PONER(v + 8, vz);
+                    v[12] = color; v[13] = (u8)k;
+                }
+                for (u32 k = 0; k < 40; k += 8) {
+                    u64 trozo;
+                    memcpy(&trozo, orden + k, 8);
+                    ppc_flat_gather(ctx, __builtin_bswap64(trozo), 8);
+                }
+                ppc_flat_gather(ctx, (u64)orden[40] << 8 | orden[41], 2);
+            }
+            ctx->gpr[29] += (u32)faltan; ctx->gpr[27] += 16 * (u32)faltan; ctx->downcount -= 20 * (s64)faltan;
+        }""") + 'u32 ea = ctx->gpr[27] + (u32)(s32)(12);'),
+    # Los personajes: mueve cada vertice con sus huesos, hasta dos, tres o cuatro (cpu_skin.inc).
+    (0x802ECCA4, 'stwu     r1, -88(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-88);',
+     'if (ppc_native_skin(ctx, 2u)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-88);'),
+    (0x802ECFE8, 'stwu     r1, -88(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-88);',
+     'if (ppc_native_skin(ctx, 3u)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-88);'),
+    (0x802ED3EC, 'stwu     r1, -80(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-80);',
+     'if (ppc_native_skin(ctx, 4u)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-80);'),
+    # La silla de ruedas mira aqui con que fuerza se ha empujado cada rueda. Se avisa de que se va en ella
+    # (0x80002340) y, si se ha pulsado el boton o movido el raton (0x80002344), se empujan las dos (prompts.cpp).
+    (0x80158EE8, 'lfs     f7, 96(r3)', 'u32 ea = ctx->gpr[3] + (u32)(s32)(96);',
+     """mem_write32(ctx, 0x80002340u, 1);
+        if (mem_read32(ctx, 0x80002344u)) {
+            mem_write32(ctx, 0x80002344u, 0);
+            mem_write32(ctx, ctx->gpr[3] + 92, 0x3F800000u);
+            mem_write32(ctx, ctx->gpr[3] + 96, 0x3F800000u);
+        }
+        u32 ea = ctx->gpr[3] + (u32)(s32)(96);"""),
     # La funcion con la que copia memoria.
     (0x80005F34, 'cmplwi  cr1, r5, 0x0000', 'u32 val_a = (u32)(ctx->gpr[5]);',
      'if (ppc_native_memmove(ctx, ctx->gpr[3], ctx->gpr[4], ctx->gpr[5])) { ctx->pc = ctx->lr & ~3u; return; }'

@@ -3,9 +3,10 @@
 python buttons.py carpeta_salida
 Cada celda conserva su sitio, porque el juego recorta el atlas por coordenadas fijas.
 """
+import math
 import os
 import sys
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 import silhouettes
 
 E = 4          # escala final: 1024x256
@@ -104,7 +105,6 @@ class Lienzo:
         rec = Image.new("L", self.im.size, 0)
         xs = (a, a) if izquierdo is None else (a, cx) if izquierdo else (cx, b)
         ImageDraw.Draw(rec).rectangle((xs[0], y0, xs[1], y0 + h * 0.46), fill=255)
-        from PIL import ImageChops
         self.im.paste(CIAN, (0, 0), ImageChops.multiply(capa, rec))
         t = max(2, int(h * 0.05))
         self.d.line((a + g, y0 + h * 0.46, b - g, y0 + h * 0.46), fill=BORDE, width=t)
@@ -326,6 +326,39 @@ def sacudir(estilo, eje, lado, ancho):
     return im
 
 
+# El aviso de la silla de ruedas. Con raton: el raton, que prompts.cpp desliza hacia arriba, y su flecha. Con mando:
+# el boton suelto y pulsado, que se turnan.
+DESLIZAR = {"raton": "tex1_128x128_e002b78b7204d342_$_8", "flecha": "tex1_128x32_497e290ce19474f0_$_8"}
+
+
+def deslizar(estilo, que):
+    l = Lienzo(64, 64)
+    if estilo != "teclado":
+        m = 32 * S
+        q = 19 * S
+        if que == "flecha":
+            q = 16 * S
+            l.d.ellipse((m - 19.5 * S, m - 19.5 * S, m + 19.5 * S, m + 19.5 * S), fill=CIAN)
+            for k in range(8):
+                x, y = math.cos(k * math.pi / 4), math.sin(k * math.pi / 4)
+                for color, ancho, a, b in ((BORDE, 5, 23, 31), (CIAN, 3, 24, 30)):
+                    l.d.line((m + x * a * S, m + y * a * S, m + x * b * S, m + y * b * S), fill=color, width=int(ancho * S))
+        l.simbolo((m - q, m - q, m + q, m + q), BOTONES[estilo]["coger"])
+        return l.im.resize((256, 256), Image.LANCZOS)
+    if que == "raton":
+        l.raton((8 * S, 4 * S, 56 * S, 60 * S), None)
+        return l.im.resize((256, 256), Image.LANCZOS)
+    # La cola se desvanece hacia abajo.
+    p = [(x * S, y * S) for x, y in ((32, 3), (47, 21), (38, 21), (38, 61), (26, 61), (26, 21), (17, 21))]
+    l.d.line(p + p[:2], fill=BORDE, width=int(3 * S), joint="curve")
+    l.d.polygon(p, fill=CIAN)
+    im = l.im.resize((256, 256), Image.LANCZOS)
+    cola = Image.new("L", (1, 256))
+    cola.putdata([255 if y < 90 else max(0, int(255 * (244 - y) / 154)) for y in range(256)])
+    im.putalpha(ImageChops.multiply(im.getchannel("A"), cola.resize((256, 256))))
+    return im
+
+
 if __name__ == "__main__":
     salida = sys.argv[1]
     for estilo in BOTONES:
@@ -338,6 +371,9 @@ if __name__ == "__main__":
     for estilo in (*BOTONES, "teclado"):
         for nombre, (eje, lado, ancho) in EMPUJON.items():
             sacudir(estilo, eje, lado, ancho).save(f"{salida}/tex1_{nombre}_$_8@{estilo}.png")
+    for estilo in (*BOTONES, "teclado"):
+        for que, nombre in DESLIZAR.items():
+            deslizar(estilo, que).save(f"{salida}/{nombre}@{estilo}.png")
     vacia = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
     vacia.save(f"{salida}/{PUNTERO}@sin-puntero.png")
     for nombre in FLECHAS:
