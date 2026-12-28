@@ -3773,10 +3773,10 @@ index 0000000..3f36187
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..f27dc1f
+index 0000000..8841055
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1287 @@
+@@ -0,0 +1,1290 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -3925,6 +3925,7 @@ index 0000000..f27dc1f
 +// The computers of the game: the window on their screen and the keyboard to write in it. The pointer is a hand there,
 +// or an arrow over what can be clicked, and it belongs to the HUD itself.
 +constexpr u32 HUD_FOCUS = 0x1DA4;
++constexpr u32 FOCUS_PAGE_OBJECT = 0x14;
 +constexpr u32 FOCUS_BUTTON = 0x18;
 +constexpr u32 FOCUS_PAGE = 0x1C;
 +constexpr u32 PAGE_KEYBOARD = 0x1F;
@@ -4130,14 +4131,16 @@ index 0000000..f27dc1f
 +        buttons.push_back(next);
 +    }
 +  }
-+  // No other button leads to the "#" of the computers, but it's among them in memory.
-+  if (function == KEYBOARD_CLICK && buttons.size() > 1)
++  // The keys can't be reached that way when the pointer is on none of them, and never the "#" of the computers. But
++  // they come after their page in memory.
++  if (function == KEYBOARD_CLICK)
 +  {
-+    const auto [first, last] = std::ranges::minmax(buttons);
-+    for (u32 button = first; button < last && last - first < 0x10000; button += 0x10)
++    constexpr u32 PAGE_SIZE = 0xA000;
++    const u32 page = Read(Read(hud + HUD_FOCUS) + FOCUS_PAGE_OBJECT);
++    for (u32 offset = 0; page && offset != PAGE_SIZE; offset += 0x10)
 +    {
-+      if (clicks(button))
-+        return button;
++      if (clicks(page + offset))
++        return page + offset;
 +    }
 +  }
 +  return 0;
