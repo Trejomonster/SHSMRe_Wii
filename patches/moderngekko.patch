@@ -1167,10 +1167,10 @@ index 0000000..f54bf97
 +}  // namespace moderngekko
 diff --git a/src/runtime/guest_memory.hpp b/src/runtime/guest_memory.hpp
 new file mode 100644
-index 0000000..0ffea78
+index 0000000..81450d3
 --- /dev/null
 +++ b/src/runtime/guest_memory.hpp
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,114 @@
 +#pragma once
 +
 +#include <bit>
@@ -1236,6 +1236,24 @@ index 0000000..0ffea78
 +  if (Read(address) == from)
 +    Write(address, to);
 +}
++
++// Where something of the player object is, or 0 if there is no player. The object is nearly always at the same place,
++// but not after some ways of getting to a level.
++inline u32 PlayerAddress(u32 offset)
++{
++  constexpr u32 PLAYER_POINTER = 0x80491B4C;
++  constexpr u32 PLAYER_CLASS = 0x803E5F40;
++  const u32 player = Read(PLAYER_POINTER);
++  return player && Read(player) == PLAYER_CLASS ? player + offset : 0;
++}
++
++inline u32 ReadPlayer(u32 offset)
++{
++  return Read(PlayerAddress(offset));
++}
++
++// In the player object.
++constexpr u32 PLAYER_FRAME = 0x30;
 +
 +constexpr u32 TEXT_SIZE = 0x40;
 +
@@ -2706,10 +2724,10 @@ index 0000000..6168a40
 +}  // namespace moderngekko
 diff --git a/src/runtime/photo_camera.cpp b/src/runtime/photo_camera.cpp
 new file mode 100644
-index 0000000..b2290a1
+index 0000000..b94e64c
 --- /dev/null
 +++ b/src/runtime/photo_camera.cpp
-@@ -0,0 +1,386 @@
+@@ -0,0 +1,385 @@
 +#include "photo_camera.hpp"
 +
 +#include <algorithm>
@@ -2741,7 +2759,6 @@ index 0000000..b2290a1
 +constexpr u32 CAMERA_MANAGER = 0x80529E44;
 +constexpr u32 MANAGER_MATRIX = 0x25C;
 +
-+constexpr u32 PLAYER_FRAME = 0x902A73D0;
 +// What the player carries, the flashlight and the phone, isn't held to the frame of the player. The game puts
 +// them in a different address in each place, so they are looked for by their class.
 +constexpr u32 CARRIED_CLASSES[] = {0x803F8158, 0x803F8248};
@@ -2865,7 +2882,7 @@ index 0000000..b2290a1
 +      continue;
 +    }
 +    const u32 root = Read(Read(skeleton + SKELETON_FRAME) + FRAME_ROOT);
-+    if (!root || root == Read(PLAYER_FRAME))
++    if (!root || root == ReadPlayer(PLAYER_FRAME))
 +      continue;
 +    std::vector<u32> atomics;
 +    FindAtomics(root, atomics);
@@ -2925,7 +2942,7 @@ index 0000000..b2290a1
 +  }
 +  else
 +  {
-+    FindAtomics(Read(PLAYER_FRAME), atomics);
++    FindAtomics(ReadPlayer(PLAYER_FRAME), atomics);
 +  }
 +  if (others)
 +    FindOthers(atomics);
@@ -3064,7 +3081,7 @@ index 0000000..b2290a1
 +    view.position = ReadVector(MATRIX + 0x30);
 +    view.half_height = ReadFloat(camera + CAMERA_VIEW_HEIGHT);
 +    std::optional<PhotoMode::Subject> subject;
-+    if (const u32 player = Read(PLAYER_FRAME))
++    if (const u32 player = ReadPlayer(PLAYER_FRAME))
 +    {
 +      subject.emplace();
 +      subject->position = ReadVector(player + FRAME_WORLD + 0x30);
@@ -3580,7 +3597,7 @@ index 0000000..e5fa5fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.cpp b/src/runtime/prompts.cpp
 new file mode 100644
-index 0000000..7b3a76e
+index 0000000..99078e9
 --- /dev/null
 +++ b/src/runtime/prompts.cpp
 @@ -0,0 +1,293 @@
@@ -3629,9 +3646,9 @@ index 0000000..7b3a76e
 +constexpr std::array<u32, 2> SHAKE_MODELS = {0x900B2650, 0x900B26E0};
 +
 +// In the player object. While it isn't 0, shaking makes the climb faster.
-+constexpr u32 PLAYER_CLIMBING = 0x902A87D8;
++constexpr u32 PLAYER_CLIMBING = 0x1438;
 +// How it's being shaken, which the game writes as a bit for each of three strengths.
-+constexpr u32 PLAYER_CLIMB_SHAKE = 0x902A87DC;
++constexpr u32 PLAYER_CLIMB_SHAKE = 0x143C;
 +
 +// Memory like the one of the photo mode, further on.
 +constexpr u32 MEMORY = 0x93F80000;
@@ -3863,7 +3880,7 @@ index 0000000..7b3a76e
 +  if (Unified::TakePush() && riding)
 +    Set(PUSH_WHEELS, 1);
 +
-+  const bool climbing = Read(PLAYER_CLIMBING) >> 24 != 0;
++  const bool climbing = ReadPlayer(PLAYER_CLIMBING) >> 24 != 0;
 +  const auto side = [&](u32 container) { return Read(container + shift + PIECE_SHOWN) != 0; };
 +  Unified::SetPrompt(riding                               ? Unified::Prompt::Wheelchair :
 +                     climbing                             ? Unified::Prompt::Climb :
@@ -3874,7 +3891,7 @@ index 0000000..7b3a76e
 +                                                            Unified::Prompt::None);
 +  // The fastest that the game allows, which is what the strongest shake did.
 +  if (climbing)
-+    Set(PLAYER_CLIMB_SHAKE, Unified::IsTapping() ? 4 : 0);
++    Set(PlayerAddress(PLAYER_CLIMB_SHAKE), Unified::IsTapping() ? 4 : 0);
 +}
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.hpp b/src/runtime/prompts.hpp
@@ -3911,10 +3928,10 @@ index 0000000..aaa1c1b
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..3dd66a6
+index 0000000..22298d6
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1301 @@
+@@ -0,0 +1,1300 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -3957,16 +3974,15 @@ index 0000000..3dd66a6
 +// scene and the screens, by this much to make up for it. With 1, it's drawn for a picture of exactly
 +// 16:9, which has more at the sides.
 +constexpr u32 PIXEL_WIDTH = 0x80528628;
-+// In the player object, which is always at the same place.
-+constexpr u32 PLAYER_HOLDERS = 0x902A8668;
++// In the player object.
++constexpr u32 PLAYER_HOLDERS = 0x12C8;
 +constexpr u32 PLAYER_HOLDER_SIZE = 0x24;
-+constexpr u32 PLAYER_FRAME = 0x902A73D0;
 +// Not 0 while the flashlight has to point where the camera looks.
-+constexpr u32 PLAYER_AIM_MODE = 0x902A8628;
++constexpr u32 PLAYER_AIM_MODE = 0x1288;
 +// Its first byte is not 0 while looking closer.
-+constexpr u32 PLAYER_ZOOM = 0x902A863C;
++constexpr u32 PLAYER_ZOOM = 0x129C;
 +// Unit vector: x, y, z.
-+constexpr u32 PLAYER_FACING = 0x902A8640;
++constexpr u32 PLAYER_FACING = 0x12A0;
 +// The view turns when the pointer is further to a side than this, where 1 is the edge.
 +constexpr u32 TURN_THRESHOLD = 0x8045A684;
 +constexpr float TURN_DEFAULT = 0.02f;
@@ -4026,7 +4042,7 @@ index 0000000..3dd66a6
 +  unsigned int sides = 0;
 +  for (u32 i = 0; i != 4; ++i)
 +  {
-+    if (Read(PLAYER_HOLDERS + i * PLAYER_HOLDER_SIZE))
++    if (ReadPlayer(PLAYER_HOLDERS + i * PLAYER_HOLDER_SIZE))
 +      sides |= 1u << i;
 +  }
 +  return sides;
@@ -5057,10 +5073,10 @@ index 0000000..3dd66a6
 +  // The view would be as many degrees wide as it says if it were the one of the original game.
 +  void UpdateLight(u32 frame, float x, float width, float elapsed)
 +  {
-+    const u32 player = Read(PLAYER_FRAME);
++    const u32 player = ReadPlayer(PLAYER_FRAME);
 +    if (!player)
 +      return;
-+    if (Read(PLAYER_AIM_MODE))
++    if (ReadPlayer(PLAYER_AIM_MODE))
 +      return ciface::Unified::SetAim(0, 0);
 +
 +    constexpr float DEGREES = 180 / std::numbers::pi_v<float>;
@@ -5074,13 +5090,13 @@ index 0000000..3dd66a6
 +                         eye.y + VIEW_DISTANCE * forward.y - chest.y,
 +                         eye.z + VIEW_DISTANCE * forward.z - chest.z};
 +    const float view_pitch = -std::atan2(view.y, std::hypot(view.x, view.z)) * DEGREES;
-+    const float lower = Read(PLAYER_ZOOM) >> 24 ? 0 :
++    const float lower = ReadPlayer(PLAYER_ZOOM) >> 24 ? 0 :
 +                        view_pitch < 0          ? std::max(1 + view_pitch / 25, 0.f) :
 +                                                  1;
 +    Approach(m_pitch, view_pitch + 10 * lower, 90, 10, elapsed);
 +    Approach(m_yaw, (30 * x - 5) * width / 80, 100, 30, elapsed);
 +
-+    const Vector facing = ReadVector(PLAYER_FACING);
++    const Vector facing = ReadVector(PlayerAddress(PLAYER_FACING));
 +    const float yaw = std::atan2(facing.x, facing.z) + m_yaw / DEGREES;
 +    const float pitch = m_pitch / DEGREES;
 +    constexpr float LIGHT_DISTANCE = 5;

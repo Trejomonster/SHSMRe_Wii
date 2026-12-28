@@ -9,6 +9,9 @@ AJUSTES = [
     (0x8000ABB4, 'cmpwi   r5, 4', 4, 0),
     # La misma media, al mirar a que distancia esta lo que hay debajo del puntero.
     (0x8000976C, 'cmpwi   r7, 8', 8, 1),
+    # El aviso de como quitarse a un enemigo de encima solo salia las 10 primeras veces. Que salga siempre.
+    (0x80067500, 'cmpwi   r0, 10', 10, 32767),
+    (0x8006FDC8, 'cmpwi   r0, 10', 10, 32767),
 ]
 # (direccion, instruccion original, C original, C nuevo)
 # Con mando, el jugador gira con la palanca como en la version de PS2, no con el puntero. El runtime

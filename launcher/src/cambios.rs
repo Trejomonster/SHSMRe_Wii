@@ -6,6 +6,8 @@ pub const CONSTANTES: &[(u32, &str, i32, i32)] = &[
     (0x8000ABAC, "cmpwi   r5, 8", 8, 1),
     (0x8000ABB4, "cmpwi   r5, 4", 4, 0),
     (0x8000976C, "cmpwi   r7, 8", 8, 1),
+    (0x80067500, "cmpwi   r0, 10", 10, 32767),
+    (0x8006FDC8, "cmpwi   r0, 10", 10, 32767),
 ];
 
 /// Direccion, instruccion original, C original y C nuevo.
