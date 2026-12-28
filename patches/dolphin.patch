@@ -5355,10 +5355,10 @@ index 0a431866e7..c5d6d3c24d 100644
      UpdateBatteryLevel();
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.cpp
 new file mode 100644
-index 0000000000..67a396f9ae
+index 0000000000..2dcb2bdfc1
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/HostPointer.cpp
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,110 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/HostPointer.h"
@@ -5397,6 +5397,11 @@ index 0000000000..67a396f9ae
 +  const auto it = std::ranges::find(s_pointers, texture, &GamePointer::texture);
 +  return it != s_pointers.end() ? *it : GamePointer{};
 +}
++
++bool IsKnown(u32 texture)
++{
++  return texture != 0 && std::ranges::any_of(s_textures, [&](const auto& known) { return known == texture; });
++}
 +}  // namespace
 +
 +void SetGamePointers(std::span<const GamePointer, MAX_GAME_POINTERS> pointers)
@@ -5415,16 +5420,14 @@ index 0000000000..67a396f9ae
 +
 +bool IsHiddenPointer(u32 texture)
 +{
-+  return texture != 0 && texture == s_hidden_texture;
++  // The hand that goes from key to key while the player types is only for the game.
++  return (texture != 0 && texture == s_hidden_texture) || (IsPointerHiddenByTyping() && IsKnown(texture));
 +}
 +
 +bool IsHostPointer(u32 texture)
 +{
-+  if (!s_enabled || texture == 0 ||
-+      std::ranges::none_of(s_textures, [&](const auto& known) { return known == texture; }))
-+  {
++  if (!s_enabled || !IsKnown(texture))
 +    return false;
-+  }
 +  // Not even its picture while the keys choose.
 +  if (IsPointerParked())
 +    return true;
@@ -5533,10 +5536,10 @@ index 0000000000..302283ac16
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
 new file mode 100644
-index 0000000000..278d8a22b6
+index 0000000000..31b2245eea
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
-@@ -0,0 +1,1886 @@
+@@ -0,0 +1,1961 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/Unified.h"
@@ -5599,11 +5602,13 @@ index 0000000000..278d8a22b6
 +constexpr float MENU_STICK = 0.5f;
 +// Pixels that the DirectInput mouse axes take as 1.
 +constexpr float MOUSE_AXIS_RANGE = 8.0f;
-+constexpr float PARKING_SPEED = 1.5f;
 +// While the pointer is over an option, that one stays selected. So the first press of a direction waits
 +// until the pointer is out of the way, and then lasts at least this.
 +constexpr auto DIRECTION_WAIT = std::chrono::milliseconds(130);
 +constexpr auto FIRST_DIRECTION_LENGTH = std::chrono::milliseconds(70);
++
++// The hand that was moving the view when the game was paused takes a moment to stop.
++constexpr auto PAUSE_REST = std::chrono::milliseconds(300);
 +
 +std::atomic<Style> s_active_style = Style::Keyboard;
 +std::atomic<Screen> s_screen = Screen::Gameplay;
@@ -5632,6 +5637,7 @@ index 0000000000..278d8a22b6
 +std::atomic<bool> s_stats_shown = false;
 +std::atomic<Question> s_question = Question::None;
 +std::atomic<bool> s_paused = false;
++std::atomic<bool> s_pause_untouched = false;
 +std::atomic<bool> s_tabs = false;
 +std::atomic<int> s_tab_steps = 0;
 +std::atomic<bool> s_choose_held = false;
@@ -5641,6 +5647,8 @@ index 0000000000..278d8a22b6
 +std::deque<char> s_typed;
 +// More than fit in a name, so that nothing is left to write long after.
 +constexpr std::size_t TYPED_LIMIT = 24;
++// What the pointer takes to go back to where the mouse is.
++constexpr auto CLICK_WAIT = std::chrono::milliseconds(100);
 +constexpr auto DELETE_REPEAT_DELAY = std::chrono::milliseconds(450);
 +constexpr auto DELETE_REPEAT = std::chrono::milliseconds(90);
 +
@@ -5663,12 +5671,32 @@ index 0000000000..278d8a22b6
 +    {"PERIOD", 0x34},    {"SLASH", 0x35},
 +}};
 +
-+// What a key writes in the layout of the window in use, or 0 if it isn't a plain letter or a digit.
-+char GetWrittenCharacter(const WritingKey& key)
++// The symbols on the keyboards of the computers of the game.
++constexpr std::string_view SYMBOLS = ";,.=#-[]\\/'";
++
++// What a key writes in the layout of the window in use, or 0 if it isn't a plain letter or a digit, nor one of
++// those symbols when they are wanted.
++char GetWrittenCharacter(const WritingKey& key, bool symbols, bool shift, bool alt_gr)
 +{
 +#ifdef _WIN32
 +  const HKL layout = GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), nullptr));
 +  const UINT code = MapVirtualKeyExW(key.scan_code, MAPVK_VSC_TO_VK, layout);
++  if (symbols)
++  {
++    std::array<BYTE, 256> state{};
++    state[VK_SHIFT] = shift ? 0x80 : 0;
++    state[VK_CONTROL] = state[VK_MENU] = alt_gr ? 0x80 : 0;
++    std::array<wchar_t, 4> text{};
++    // Without changing the state of the keyboard, where an accent may be waiting for its letter.
++    constexpr UINT KEEP_STATE = 1 << 2;
++    if (ToUnicodeEx(code, key.scan_code, state.data(), text.data(), int(text.size()), KEEP_STATE, layout) == 1 &&
++        text[0] < 0x80 && SYMBOLS.find(char(text[0])) != SYMBOLS.npos)
++    {
++      return char(text[0]);
++    }
++  }
++  if (alt_gr)
++    return '\0';
 +  return (code >= 'A' && code <= 'Z') || (code >= '0' && code <= '9') ? char(code) : '\0';
 +#else
 +  return key.name[1] ? '\0' : key.name[0];
@@ -6321,7 +6349,8 @@ index 0000000000..278d8a22b6
 +    const auto held = [&](std::string_view name) {
 +      return keyboard && ReadInput(name) > 0.5f;
 +    };
-+    const auto type = [](char character) {
++    const auto type = [this](char character) {
++      m_typed = true;
 +      const std::lock_guard lock(s_typed_mutex);
 +      if (s_typed.size() < TYPED_LIMIT)
 +        s_typed.push_back(character);
@@ -6332,15 +6361,18 @@ index 0000000000..278d8a22b6
 +      return !std::exchange(m_typing_held[index], is_held) && is_held && typing;
 +    };
 +
-+    // Shortcuts don't write.
-+    const bool shortcut = held("LCONTROL") || held("RCONTROL") || held("LMENU") || held("RMENU") ||
-+                          held("LWIN") || held("RWIN");
++    // Shortcuts don't write. AltGr does, although Windows adds the left Control to it.
++    const bool computer = s_screen == Screen::Computer;
++    const bool alt_gr = computer && held("RMENU");
++    const bool shift = held("LSHIFT") || held("RSHIFT") || held("Shift");
++    const bool shortcut = !alt_gr && (held("LCONTROL") || held("RCONTROL") || held("LMENU") || held("RMENU") ||
++                                      held("LWIN") || held("RWIN"));
 +    std::size_t index = 0;
 +    for (const WritingKey& key : WRITING_KEYS)
 +    {
 +      if (!pressed(index++, key.name) || shortcut)
 +        continue;
-+      if (const char character = GetWrittenCharacter(key))
++      if (const char character = GetWrittenCharacter(key, computer, shift, alt_gr))
 +        type(character);
 +    }
 +    for (char digit = '0'; digit <= '9'; ++digit)
@@ -6380,10 +6412,26 @@ index 0000000000..278d8a22b6
 +    };
 +    const Screen screen = s_screen;
 +    const bool typing = s_typing;
++    // The pause menu waits with its first option selected until the player does something with it. What was already
++    // held when it appeared, or the movement of the mouse that was going on, isn't for it.
++    const bool paused = s_paused;
++    const bool pausing = !std::exchange(m_was_paused, paused) && paused;
++    if (pausing)
++    {
++      m_pause_time = now;
++      m_stick_waits = m_view_stick_waits = true;
++    }
++    m_pause_quiet = paused && (pausing || (m_pause_quiet && !(m_mouse_used && now - m_pause_time > PAUSE_REST)));
++    const bool quiet = m_pause_quiet && (screen == Screen::Menu || screen == Screen::Gameplay);
++    m_stick_waits &= std::max(std::abs(m_axes[SDL_GAMEPAD_AXIS_LEFTX]), std::abs(m_axes[SDL_GAMEPAD_AXIS_LEFTY])) >
++                     MENU_STICK;
++    const bool view_stick = std::hypot(m_axes[SDL_GAMEPAD_AXIS_RIGHTX], m_axes[SDL_GAMEPAD_AXIS_RIGHTY]) > 0.2f;
++    m_view_stick_waits &= view_stick;
 +    // With the hand, one button holds things, although the game wants two: the left one of the mouse or
 +    // the lower one of the gamepad. What it holds stays held until it's released, and meanwhile the keys
 +    // and the shoulder buttons that turn it do nothing else.
-+    const bool hand = screen == Screen::Hand;
++    const bool computer = screen == Screen::Computer;
++    const bool hand = screen == Screen::Hand || computer;
 +    const bool click = !typing && key("Click 0");
 +    m_click_grabs = hand && click && (m_click_grabs || s_can_grab);
 +    m_pad_grabs = hand && held(SDL_GAMEPAD_BUTTON_SOUTH) && (m_pad_grabs || s_can_grab);
@@ -6404,7 +6452,7 @@ index 0000000000..278d8a22b6
 +    // In a menu, a key does what it did when it was pressed: the one that opened it doesn't choose or
 +    // go back as well.
 +    const bool menu_keys = screen == Screen::Menu && !typing;
-+    const bool goes_back = menu_keys || (screen != Screen::Menu && s_paused);
++    const bool goes_back = menu_keys || computer || (screen != Screen::Menu && s_paused);
 +    const auto press_key = [&](std::string_view name, bool& was_held, bool& in_menu) {
 +      const bool is_held = key(name);
 +      if (is_held && !was_held)
@@ -6465,8 +6513,8 @@ index 0000000000..278d8a22b6
 +      if (screen == Screen::Menu)
 +      {
 +        press(WII_2, held(SDL_GAMEPAD_BUTTON_WEST));
-+        const float x = m_axes[SDL_GAMEPAD_AXIS_LEFTX];
-+        const float y = m_axes[SDL_GAMEPAD_AXIS_LEFTY];
++        const float x = m_stick_waits ? 0.f : m_axes[SDL_GAMEPAD_AXIS_LEFTX].load();
++        const float y = m_stick_waits ? 0.f : m_axes[SDL_GAMEPAD_AXIS_LEFTY].load();
 +        const bool vertical = std::abs(y) >= std::abs(x);
 +        press(WII_UP, vertical && y > MENU_STICK);
 +        press(WII_DOWN, vertical && y < -MENU_STICK);
@@ -6500,10 +6548,8 @@ index 0000000000..278d8a22b6
 +      wii |= arrows;
 +      // The option that the pointer was on stays selected, but only while in the same menu.
 +      if (menu_keys && arrows)
-+        s_arrows_used = m_park_sideways = true;
++        s_arrows_used = true;
 +    }
-+    if (screen != Screen::Menu && !s_paused)
-+      m_park_sideways = false;
 +
 +    if (!typing)
 +    {
@@ -6543,6 +6589,16 @@ index 0000000000..278d8a22b6
 +      }
 +    }
 +
++    else if (computer)
++    {
++      // What was typed left the pointer on its key, and out of sight until the mouse is used. A click has to
++      // wait for it to be back where the mouse is.
++      if (std::exchange(m_typed, m_typed && !m_mouse_used && !key("Click 0")) && !m_typed)
++        m_click_time = now + CLICK_WAIT;
++      press(WII_A, key("Click 0") && now >= m_click_time);
++    }
++    m_typed &= typing;
++
 +    UpdatePrompt((wii & WII_A) || (s_prompt == Prompt::Climb && !typing && key("SPACE")), now);
 +
 +    const auto axis = [&](KeyAction negative, KeyAction positive) {
@@ -6572,6 +6628,9 @@ index 0000000000..278d8a22b6
 +      m_tilt_x = grabs ? walk_x : pad_grabs ? m_axes[SDL_GAMEPAD_AXIS_LEFTX].load() : 0.f;
 +      m_tilt_y = 0.f;
 +    }
++
++    m_held_before = (pausing ? wii : m_held_before) & wii;
++    wii &= ~m_held_before;
 +
 +    constexpr unsigned int directions = WII_UP | WII_DOWN | WII_LEFT | WII_RIGHT;
 +    bool waiting = false;
@@ -6619,20 +6678,24 @@ index 0000000000..278d8a22b6
 +
 +    if (screen != Screen::Menu)
 +      m_menu_pointer_used = false;
-+    else if (std::hypot(m_axes[SDL_GAMEPAD_AXIS_RIGHTX], m_axes[SDL_GAMEPAD_AXIS_RIGHTY]) > 0.2f)
++    else if (view_stick && !m_view_stick_waits)
 +      m_menu_pointer_used = true;
 +    else if (waiting || wii & directions)
 +      m_menu_pointer_used = false;
 +
-+    m_menu_direction_held = waiting || wii & directions;
 +    s_choose_held = wii & WII_A;
 +    const bool scripted = s_scripted;
++    s_pause_untouched = (pausing || s_pause_untouched) && m_pause_quiet && !m_menu_pointer_used && !waiting && !wii &&
++                        !scripted;
 +    if (scripted)
 +      wii = s_scripted_buttons;
 +    const bool park =
 +        scripted || (s_active_style == Style::Keyboard ?
-+                         (screen == Screen::Menu || s_paused) && (s_arrows_used || s_typing) :
-+                         screen == Screen::Menu && !m_menu_pointer_used);
++                         computer ? typing && m_typed :
++                                    quiet || ((screen == Screen::Menu || paused) && (s_arrows_used || s_typing)) :
++                         screen == Screen::Title || screen == Screen::Video ||
++                             (screen == Screen::Menu && !m_menu_pointer_used) ||
++                             (screen == Screen::Gameplay && quiet));
 +    if (!park && s_pointer_parked)
 +    {
 +      m_pointer_x = 0;
@@ -6810,7 +6873,7 @@ index 0000000000..278d8a22b6
 +    float y = m_pointer_y;
 +    const Screen screen = s_screen;
 +    // The view comes back as it was after a menu or a gesture.
-+    bool aiming = screen != Screen::Menu && screen != Screen::Hand;
++    bool aiming = screen != Screen::Menu && screen != Screen::Hand && screen != Screen::Computer;
 +    bool turn_held = false;
 +    if (const float t = std::chrono::duration<float>(now - m_head_gesture_start).count();
 +        screen == Screen::Look && now - m_head_gesture_start < HEAD_GESTURE_LENGTH)
@@ -6838,20 +6901,16 @@ index 0000000000..278d8a22b6
 +      // Stays on the last key.
 +      aiming = false;
 +    }
-+    else if (s_pointer_parked && !s_scripted && m_park_sideways && s_active_style == Style::Keyboard)
-+    {
-+      // Through the closest side, because the options are one above the other, and then to the top.
-+      x = x < 0 ? -1.f : 1.f;
-+      if (now >= m_first_direction_time)
-+        y = 1;
-+      aiming = false;
-+    }
 +    else if (s_pointer_parked)
 +    {
-+      // The top edge, where there is nothing to point at. The options it goes over on its way there
-+      // get selected, and this way the last of them is the first of the menu.
-+      x = 0;
-+      y = m_menu_direction_held ? 1 : std::max(y, 0.f) + PARKING_SPEED * elapsed;
++      // The options it goes over on its way out would get selected. So it leaves through the closest side when they
++      // are one above the other, and through the top when they aren't.
++      if (s_question == Question::SideBySide)
++        y = 1;
++      else
++        x = x < 0 ? -1.f : 1.f;
++      if (now >= m_first_direction_time)
++        y = 1;
 +      aiming = false;
 +    }
 +    else if (s_active_style == Style::Keyboard)
@@ -6871,11 +6930,11 @@ index 0000000000..278d8a22b6
 +    {
 +      const float right_x = m_axes[SDL_GAMEPAD_AXIS_RIGHTX];
 +      const float right_y = m_axes[SDL_GAMEPAD_AXIS_RIGHTY];
-+      if (screen == Screen::Menu || screen == Screen::Hand ||
++      // There is nobody to walk while the hand is there, so the left stick moves it.
++      const bool hand = screen == Screen::Hand || screen == Screen::Computer;
++      if (screen == Screen::Menu || hand ||
 +          (screen == Screen::Gameplay && !s_aiming))
 +      {
-+        // There is nobody to walk while the hand is there, so the left stick moves it.
-+        const bool hand = screen == Screen::Hand;
 +        const float stick_x = hand ? m_axes[SDL_GAMEPAD_AXIS_LEFTX].load() : right_x;
 +        const float stick_y = hand ? m_axes[SDL_GAMEPAD_AXIS_LEFTY].load() : right_y;
 +        // Squaring gives fine control near the center.
@@ -6978,10 +7037,20 @@ index 0000000000..278d8a22b6
 +  // The writing keys, the numeric pad's, and then the others.
 +  std::array<bool, WRITING_KEYS.size() + 15> m_typing_held{};
 +  bool m_deleting = false;
++  // Something has been written since the mouse was last used.
++  bool m_typed = false;
++  Clock::time_point m_click_time{};
 +  Clock::time_point m_next_delete{};
 +  Clock::time_point m_first_direction_time{};
 +  unsigned int m_first_direction = 0;
-+  bool m_park_sideways = false;
++  bool m_was_paused = false;
++  bool m_pause_quiet = false;
++  Clock::time_point m_pause_time{};
++  // The sticks have to come back before they choose anything.
++  bool m_stick_waits = false;
++  bool m_view_stick_waits = false;
++  // Buttons that were held when the game was paused, until they are let go.
++  unsigned int m_held_before = 0;
 +  bool m_enter_held = false;
 +  bool m_enter_in_menu = false;
 +  bool m_numpad_enter_held = false;
@@ -7015,7 +7084,6 @@ index 0000000000..278d8a22b6
 +  int m_throw = THROW_FRONT;
 +  bool m_menu_pointer_used = false;
 +  bool m_title_start_held = false;
-+  bool m_menu_direction_held = false;
 +  Clock::time_point m_head_gesture_start{};
 +  bool m_head_gesture_nod = false;
 +  std::atomic<SDL_JoystickID> m_active_gamepad = 0;
@@ -7066,7 +7134,7 @@ index 0000000000..278d8a22b6
 +  if (s_active_style != Style::Keyboard)
 +    return "";
 +  if (s_screen != Screen::Menu)
-+    return s_paused ? "menu" : "";
++    return s_paused || s_screen == Screen::Computer ? "menu" : "";
 +  return s_arrows_used ? "flechas" : "menu";
 +}
 +
@@ -7172,6 +7240,11 @@ index 0000000000..278d8a22b6
 +void SetPaused(bool paused)
 +{
 +  s_paused = paused;
++}
++
++bool IsPauseUntouched()
++{
++  return s_pause_untouched;
 +}
 +
 +bool AreStatsShown()
@@ -7334,6 +7407,11 @@ index 0000000000..278d8a22b6
 +  return s_pointer_parked;
 +}
 +
++bool IsPointerHiddenByTyping()
++{
++  return s_pointer_parked && s_typing && s_screen == Screen::Computer;
++}
++
 +bool IsVirtualKeyHeld(std::string_view key)
 +{
 +  const std::lock_guard lock(s_virtual_mutex);
@@ -7425,10 +7503,10 @@ index 0000000000..278d8a22b6
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
 new file mode 100644
-index 0000000000..ca80b1dd24
+index 0000000000..559853c536
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,241 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -7482,6 +7560,8 @@ index 0000000000..ca80b1dd24
 +  Menu,
 +  // The right stick moves a cursor that stays where it is left.
 +  Hand,
++  // The same, on the screen of a computer of the game. Escape goes back.
++  Computer,
 +  // Looking around in first person, where nodding means yes and shaking the head means no.
 +  Look,
 +  // An enemy is holding on. Shaking the right stick or the mouse throws it off: sideways for the ones
@@ -7565,10 +7645,13 @@ index 0000000000..ca80b1dd24
 +void SetQuestion(Question question);
 +// Escape also goes back from the pages of the pause menu that have no arrow to point with.
 +void SetPaused(bool paused);
++// Whether the player hasn't done anything yet with the pause menu since it appeared.
++bool IsPauseUntouched();
 +// Whether Escape has been pressed in a menu since the last call.
 +bool TakeMenuEscape();
 +// While the game shows a keyboard to write with, the real one only writes. TakeTypedKey gives, in order,
-+// what was typed: a letter or digit as the game has them, ' ', KEY_DELETE, KEY_ENTER or KEY_BACK.
++// what was typed: a letter or digit as the game has them, ' ', KEY_DELETE, KEY_ENTER or KEY_BACK. On a
++// computer there are symbols as well, and the mouse still points and clicks.
 +constexpr char KEY_DELETE = '\b';
 +constexpr char KEY_ENTER = '\r';
 +constexpr char KEY_BACK = '\x1b';
@@ -7660,6 +7743,8 @@ index 0000000000..ca80b1dd24
 +std::optional<PointerPosition> GetVirtualPointer();
 +// Whether the pointer is out of the way because something else chooses.
 +bool IsPointerParked();
++// Whether that is because of what is being typed. It comes back when the mouse is used.
++bool IsPointerHiddenByTyping();
 +// Buttons is a bit mask of SDL_GamepadButton values. Sticks are -1..1 and triggers 0..1.
 +void SetVirtualGamepadState(unsigned int buttons, const float (&axes)[6]);
 +}  // namespace ciface::Unified

@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index c0548a0..f72b5d0 100644
+index c0548a0..de934a4 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -241,6 +241,13 @@ target_link_libraries(moderngekko PUBLIC ModernGekko::ABI PRIVATE fmt::fmt)
+@@ -241,6 +241,14 @@ target_link_libraries(moderngekko PUBLIC ModernGekko::ABI PRIVATE fmt::fmt)
  if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME)
      target_sources(moderngekko PRIVATE
          src/runtime/dolphin_runtime.cpp
@@ -10,13 +10,14 @@ index c0548a0..f72b5d0 100644
 +        src/runtime/menu_sounds.cpp
 +        src/runtime/options_pages.cpp
 +        src/runtime/photo_camera.cpp
++        src/runtime/exit_question.cpp
 +        src/runtime/photo_menu.cpp
 +        src/runtime/prompts.cpp
 +        src/runtime/shattered_memories.cpp
          tools/automation_protocol.cpp
          vendor/dolphin/Source/Core/DolphinNoGUI/Platform.cpp
          vendor/dolphin/Source/Core/DolphinNoGUI/PlatformHeadless.cpp
-@@ -280,7 +287,7 @@ if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME)
+@@ -280,7 +288,7 @@ if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME)
      else()
          target_compile_definitions(moderngekko PRIVATE _M_GENERIC=1)
      endif()
@@ -25,7 +26,7 @@ index c0548a0..f72b5d0 100644
      if(TARGET PkgConfig::X11)
          target_sources(moderngekko PRIVATE
              vendor/dolphin/Source/Core/DolphinNoGUI/PlatformX11.cpp)
-@@ -421,6 +428,9 @@ if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME)
+@@ -421,6 +429,9 @@ if(MODERNGEKKO_ENABLE_DOLPHIN_RUNTIME)
          tools/dol_patch.cpp
          vendor/dolphin/Externals/imgui/imgui/backends/imgui_impl_sdl3.cpp
          vendor/dolphin/Externals/imgui/imgui/backends/imgui_impl_sdlrenderer3.cpp)
@@ -140,7 +141,7 @@ index 0adc855..ae0db9a 100644
    bool headless = false;
    bool fullscreen = false;
 diff --git a/src/runtime/dolphin_runtime.cpp b/src/runtime/dolphin_runtime.cpp
-index f9b5405..0f32ef8 100644
+index f9b5405..2d71cd4 100644
 --- a/src/runtime/dolphin_runtime.cpp
 +++ b/src/runtime/dolphin_runtime.cpp
 @@ -2,12 +2,14 @@
@@ -351,11 +352,198 @@ index f9b5405..0f32ef8 100644
                                                     std::memory_order_relaxed);
          m_impl->automation_state.present_count.store(info.present_count,
                                                       std::memory_order_relaxed);
-+        if (m_impl->metadata.disc_id == "R5WEA4")
-+          UpdateShatteredMemories();
++        if (m_impl->metadata.disc_id == "R5WEA4" && UpdateShatteredMemories())
++          RequestStop();
        });
    if (!m_impl->config.automation.directory.empty()) {
      m_impl->automation_thread =
+diff --git a/src/runtime/exit_question.cpp b/src/runtime/exit_question.cpp
+new file mode 100644
+index 0000000..73d21ae
+--- /dev/null
++++ b/src/runtime/exit_question.cpp
+@@ -0,0 +1,160 @@
++#include "exit_question.hpp"
++
++#include <array>
++#include <bit>
++#include <string_view>
++
++#include "InputCommon/ControllerInterface/Unified/Unified.h"
++#include "menu_pieces.hpp"
++
++namespace moderngekko {
++namespace {
++using namespace guest;
++using namespace menu;
++
++constexpr u32 HUD_PAUSED = 0x9B0;
++constexpr u32 QUESTION_PAGE = 0x2C;
++// What its two answers call, and with what.
++constexpr u32 ANSWER_CLICK = 0x800F1654;
++constexpr u32 ANSWER_YES = 0x1A;
++constexpr u32 ANSWER_NO = 0x1B;
++constexpr float ANSWER_WIDTH = 128;
++constexpr float ANSWER_LEFT = 337;
++constexpr float ANSWER_RIGHT = 335;
++// A function of the game that stores what the event has in the color of its button, which buttons don't use.
++constexpr u32 STORE_COLOR = 0x8004C3FC;
++
++// Next to the memory of the photo mode. It's all here, because a state may be saved with the question changed.
++constexpr u32 MEMORY = 0x93F40000;
++constexpr u32 MAGIC = 0x45584931;  // "EXI1"
++constexpr u32 SAVED_MAGIC = MEMORY;
++constexpr u32 YES_BUTTON = MEMORY + 0x04;
++// What has been changed: where, and what there was.
++constexpr u32 SAVED_WORDS = MEMORY + 0x10;
++constexpr u32 SAVED_WORD_COUNT = 10;
++constexpr u32 EVENT = MEMORY + 0x80;
++constexpr u32 STRINGS = MEMORY + 0x100;
++constexpr u32 STRING_SIZE = 0x180;
++
++enum String : u32
++{
++  STRING_QUESTION,
++  STRING_YES,
++  STRING_NO,
++  STRING_COUNT,
++};
++
++std::array<std::u16string_view, STRING_COUNT> GetTexts()
++{
++  const std::string_view language = ciface::Unified::GetLanguage();
++  if (language == "es")
++  {
++    return {u"\1\1\u00bfEst\u00e1s seguro de salir del juego?\n\nTodo progreso sin guardar se perder\u00e1.", u"\1\1Salir",
++            u"\1\1Cancelar"};
++  }
++  if (language == "fr")
++  {
++    return {u"\1\1Voulez-vous vraiment quitter le jeu ?\n\nToute progression non sauvegard\u00e9e sera perdue.",
++            u"\1\1Quitter", u"\1\1Annuler"};
++  }
++  return {u"\1\1Are you sure you want to exit the game?\n\nAll unsaved progress will be lost.", u"\1\1Exit",
++          u"\1\1Cancel"};
++}
++
++u32 GetAnswer(u32 hud, u32 button)
++{
++  const u32 event = Read(hud + HUD_EVENTS) + Read(button + BUTTON_EVENTS) * EVENT_SIZE;
++  return Read(button) == CLASS_BUTTON && Read(event + 4) == ANSWER_CLICK ? Read(event + 8) : 0;
++}
++
++u32 FindText(u32 container, u32 skip = 0)
++{
++  for (const u32 piece : ReadList(container + CHILDREN))
++  {
++    if (Read(piece) == CLASS_TEXT && skip-- == 0)
++      return piece;
++  }
++  return 0;
++}
++
++void Change(u32 hud)
++{
++  const u32 list = hud + HUD_PAGES + QUESTION_PAGE * HUD_PAGE_SIZE;
++  const u32 page = Read(list) ? Read(Read(list)) : 0;
++  const u32 container = page ? Read(page + PAGE_CHILD) : 0;
++  if (Read(container) != CLASS_CONTAINER)
++    return;
++  u32 yes = 0, no = 0;
++  for (const u32 piece : ReadList(container + CHILDREN))
++  {
++    const u32 answer = GetAnswer(hud, piece);
++    if (answer == ANSWER_YES)
++      yes = piece;
++    else if (answer == ANSWER_NO)
++      no = piece;
++  }
++  // The first one is the title.
++  const u32 question = FindText(container, 1);
++  if (!yes || !no || !question)
++    return;
++  const u32 yes_text = FindText(Read(yes + BUTTON_CHILD)), no_text = FindText(Read(no + BUTTON_CHILD));
++  if (!yes_text || !no_text)
++    return;
++
++  const u32 events = Read(hud + HUD_EVENTS);
++  const u32 number = (EVENT - events + EVENT_SIZE - 1) / EVENT_SIZE;
++  Write(events + number * EVENT_SIZE, 0);
++  Write(events + number * EVENT_SIZE + 4, STORE_COLOR);
++  Write(events + number * EVENT_SIZE + 8, 1);
++  const std::array<std::u16string_view, STRING_COUNT> texts = GetTexts();
++  for (u32 i = 0; i != STRING_COUNT; ++i)
++    PutText(STRINGS + STRING_SIZE * i, texts[i], STRING_SIZE);
++  const std::array<std::array<u32, 2>, SAVED_WORD_COUNT> words = {{
++      {question + TEXT_STRING, STRINGS + STRING_SIZE * STRING_QUESTION},
++      {yes_text + TEXT_STRING, STRINGS + STRING_SIZE * STRING_YES},
++      {no_text + TEXT_STRING, STRINGS + STRING_SIZE * STRING_NO},
++      {yes + BUTTON_EVENTS, number},
++      {yes + COLOR, 0},
++      {no + COLOR, 0},
++      // One of the answers is held to the left and the other to the right, and they need more room than "Yes" and "No".
++      {yes + PIECE_WIDTH, std::bit_cast<u32>(ANSWER_WIDTH)},
++      {yes + PIECE_LEFT, std::bit_cast<u32>(ANSWER_LEFT)},
++      {no + PIECE_WIDTH, std::bit_cast<u32>(ANSWER_WIDTH)},
++      {no + PIECE_RIGHT, std::bit_cast<u32>(ANSWER_RIGHT)},
++  }};
++  for (u32 i = 0; i != SAVED_WORD_COUNT; ++i)
++  {
++    Write(SAVED_WORDS + 8 * i, words[i][0]);
++    Write(SAVED_WORDS + 8 * i + 4, Read(words[i][0]));
++  }
++  Write(YES_BUTTON, yes);
++  Write(SAVED_MAGIC, MAGIC);
++  for (const auto& [address, value] : words)
++    Write(address, value);
++}
++
++void Restore()
++{
++  for (u32 i = 0; i != SAVED_WORD_COUNT; ++i)
++    Write(Read(SAVED_WORDS + 8 * i), Read(SAVED_WORDS + 8 * i + 4));
++  Write(SAVED_MAGIC, 0);
++}
++}  // namespace
++
++bool ExitQuestion::Update(u32 hud, bool in_menu, bool chosen)
++{
++  const bool changed = Read(SAVED_MAGIC) == MAGIC;
++  // Before the page is there, so that it's never seen with the other question. On the way to it the player is on
++  // no page at all.
++  if (chosen && !changed)
++    Change(hud);
++  else if (changed && (in_menu ? !chosen : !Read(hud + HUD_PAUSED)))
++    Restore();
++  else if (changed && Read(Read(YES_BUTTON) + COLOR) == 1)
++  {
++    Write(Read(YES_BUTTON) + COLOR, 0);
++    return true;
++  }
++  return false;
++}
++}  // namespace moderngekko
+diff --git a/src/runtime/exit_question.hpp b/src/runtime/exit_question.hpp
+new file mode 100644
+index 0000000..62f0f04
+--- /dev/null
++++ b/src/runtime/exit_question.hpp
+@@ -0,0 +1,15 @@
++#pragma once
++
++#include <cstdint>
++
++namespace moderngekko {
++// Turns the question of whether to go back to the main menu into the one of whether to close the game, for the
++// option of the pause menu that does that.
++class ExitQuestion
++{
++public:
++  // Once per frame, with the address of the HUD object, whether the pause menu is what the player is on and whether
++  // that option is the one selected there. Whether the player has just answered to close the game.
++  bool Update(std::uint32_t hud, bool in_menu, bool chosen);
++};
++}  // namespace moderngekko
 diff --git a/src/runtime/game.cpp b/src/runtime/game.cpp
 index 85860a5..a6b824e 100644
 --- a/src/runtime/game.cpp
@@ -2886,10 +3074,10 @@ index 0000000..05b9b2d
 +}  // namespace moderngekko
 diff --git a/src/runtime/photo_menu.cpp b/src/runtime/photo_menu.cpp
 new file mode 100644
-index 0000000..76abfd0
+index 0000000..a7dfe88
 --- /dev/null
 +++ b/src/runtime/photo_menu.cpp
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,391 @@
 +#include "photo_menu.hpp"
 +
 +#include <chrono>
@@ -2908,6 +3096,13 @@ index 0000000..76abfd0
 +
 +// What the buttons of the pause menu call, and what it takes for two of them.
 +constexpr u32 PAUSE_CLICK = 0x800F1398;
++// What they call when they are selected: it makes the arrow with this number blink. Each one has two words that say
++// whether it does.
++constexpr u32 PAUSE_SELECT = 0x800F14F4;
++constexpr u32 BUTTON_SELECT_EVENT = BUTTON_EVENTS + 4 * 5;
++constexpr u32 HUD_PAUSE_ARROWS = 0x9BC;
++constexpr u32 PAUSE_ARROW_SIZE = 0x10;
++constexpr u32 PAUSE_ARROW_COUNT = 28;
 +constexpr u32 CLICK_RESUME = 0;
 +constexpr u32 CLICK_QUIT = 5;
 +// While playing, in a scene that can be skipped and in one that can't.
@@ -2921,18 +3116,30 @@ index 0000000..76abfd0
 +constexpr u32 SAVED_CHILD = MEMORY + 0x08;
 +constexpr u32 SAVED_PIECES = MEMORY + 0x10;
 +constexpr u32 SAVED_WORD_COUNT = MEMORY + 0x1C;
-+constexpr u32 NEW_BUTTON = MEMORY + 0x20;
-+constexpr u32 NEW_ARROW = MEMORY + 0x24;
-+// What tells whether it's the chosen one.
-+constexpr u32 NEW_LIGHT = MEMORY + 0x28;
++// Of each new option: its button, its arrow and what tells whether it's the chosen one. The states that were saved
++// before there was an option to exit have zeros in its place.
++constexpr u32 NEW_OPTIONS = MEMORY + 0x20;
++constexpr u32 NEW_OPTION_SIZE = 0x0C;
++constexpr u32 NEW_BUTTON = 0x00;
++constexpr u32 NEW_ARROW = 0x04;
++constexpr u32 NEW_LIGHT = 0x08;
 +constexpr u32 CLICK_EVENT = MEMORY + 0x40;
-+constexpr u32 STRING = MEMORY + 0x80;
++constexpr u32 STRINGS = MEMORY + 0x80;
 +// What has been changed in the pieces of the game: where, and what there was.
 +constexpr u32 SAVED_WORDS = MEMORY + 0x100;
 +constexpr u32 SAVED_WORD_LIMIT = 200;
 +constexpr u32 LISTS = MEMORY + 0x1000;
 +constexpr u32 PIECES = MEMORY + 0x4000;
 +constexpr u32 PIECE_SIZE = 0x100;
++// The word PAUSE is above, and the window can't go over it.
++constexpr float HIGHEST_TOP = 70;
++
++enum Option : u32
++{
++  OPTION_PHOTO,
++  OPTION_EXIT,
++  OPTION_COUNT,
++};
 +
 +void ChangeWord(u32 address, u32 value)
 +{
@@ -2963,9 +3170,11 @@ index 0000000..76abfd0
 +  return memory;
 +}
 +
-+std::u16string GetName()
++std::u16string GetName(u32 option)
 +{
 +  const std::string_view language = ciface::Unified::GetLanguage();
++  if (option == OPTION_EXIT)
++    return language == "es" ? u"\1\1Salir del juego" : language == "fr" ? u"\1\1Quitter le jeu" : u"\1\1Exit Game";
 +  return language == "es" ? u"\1\1Modo foto" : language == "fr" ? u"\1\1Mode photo" : u"\1\1Photo Mode";
 +}
 +
@@ -3024,6 +3233,21 @@ index 0000000..76abfd0
 +  return copy;
 +}
 +
++namespace {
++void Select(u32 hud, u32 button, bool selected)
++{
++  const u32 event = Read(hud + HUD_EVENTS) + Read(button + BUTTON_SELECT_EVENT) * EVENT_SIZE;
++  if (const u32 arrow = Read(event + 8); Read(event + 4) == PAUSE_SELECT && arrow < PAUSE_ARROW_COUNT)
++  {
++    Set(hud + HUD_PAUSE_ARROWS + PAUSE_ARROW_SIZE * arrow, selected);
++    Set(hud + HUD_PAUSE_ARROWS + PAUSE_ARROW_SIZE * arrow + 4, selected);
++  }
++  Set(button + SELECTED, selected);
++  for (const u32 part : ReadList(Read(button + BUTTON_CHILD) + CHILDREN))
++    Set(part + SELECTED, selected);
++}
++}  // namespace
++
 +void PhotoMenu::Add(u32 hud, u32 focus, u32 page, const std::vector<Row>& rows)
 +{
 +  const u32 child = Read(page + PAGE_CHILD);
@@ -3052,35 +3276,61 @@ index 0000000..76abfd0
 +
 +  m_pieces.clear();
 +  m_next = LISTS;
-+  // The window grows half a row up and half a row down. The full-screen pieces stay as they are.
 +  std::vector<u32> children;
-+  const u32 row = Copy(quit->container, child);
-+  const std::vector<u32> parts = ReadList(row + CHILDREN);
-+  const auto find = [&](u32 kind) {
-+    const auto part = std::ranges::find_if(parts, [&](u32 piece) { return Read(piece) == kind; });
-+    return part != parts.end() ? *part : 0;
-+  };
-+  const u32 button = find(CLASS_BUTTON), arrow = find(CLASS_IMAGE);
++  std::array<u32, OPTION_COUNT> new_rows, buttons;
++  for (u32 option = 0; option != OPTION_COUNT; ++option)
++  {
++    const std::size_t first = m_pieces.size();
++    new_rows[option] = Copy(quit->container, child);
++    const std::vector<u32> parts = ReadList(new_rows[option] + CHILDREN);
++    const auto find = [&](u32 kind) {
++      const auto part = std::ranges::find_if(parts, [&](u32 piece) { return Read(piece) == kind; });
++      return part != parts.end() ? *part : 0;
++    };
++    const u32 button = buttons[option] = find(CLASS_BUTTON);
++    const u32 string = STRINGS + TEXT_SIZE * option;
++    for (std::size_t i = first; i != m_pieces.size(); ++i)
++    {
++      if (Read(m_pieces[i]) == CLASS_TEXT)
++        Write(m_pieces[i] + TEXT_STRING, string);
++    }
++    PutText(string, GetName(option));
++    const u32 words = NEW_OPTIONS + NEW_OPTION_SIZE * option;
++    Write(words + NEW_BUTTON, button);
++    Write(words + NEW_ARROW, find(CLASS_IMAGE));
++    Write(words + NEW_LIGHT, ReadList(Read(button + BUTTON_CHILD) + CHILDREN).front());
++  }
 +  const float middle = get_place(quit->container, 1) - 1;
-+  float left = 0, right = 0;
++  float left = 0, right = 0, top = 1000;
 +  for (const u32 piece : ReadList(child + CHILDREN))
 +  {
 +    if (Read(piece) == CLASS_BOX)
 +    {
 +      left = get_place(piece, 0);
 +      right = get_place(piece, 2);
++      if (Read(piece + PIECE_ANCHOR_Y) != 2)
++        top = std::min(top, ReadFloat(piece + PIECE_TOP));
 +    }
 +  }
++  // The window grows two rows: one up and one down, or only half a row up if there's no room. The full-screen
++  // pieces stay as they are.
++  const float up = top - step >= HIGHEST_TOP ? step : step / 2;
++  const float down = 2 * step - up;
++  const float quit_way = down - step;
 +  for (const u32 piece : ReadList(child + CHILDREN))
 +  {
 +    if (piece == quit->container)
-+      children.push_back(row);
++      children.push_back(new_rows[OPTION_PHOTO]);
 +    children.push_back(piece);
++    if (piece == quit->container)
++      children.push_back(new_rows[OPTION_EXIT]);
 +    if (get_place(piece, 0) < left - 1 || get_place(piece, 2) > right + 1)
 +      continue;
 +    // 0 for both, 1 for the top and 2 for the bottom.
 +    const u32 held_to = Read(piece + PIECE_ANCHOR_Y);
-+    const auto get_way = [&](int side) { return get_place(piece, side) < middle ? -step / 2 : step / 2; };
++    const auto get_way = [&](int side) {
++      return piece == quit->container ? quit_way : get_place(piece, side) < middle ? -up : down;
++    };
 +    if (held_to != 2)
 +      MoveWord(piece + PIECE_TOP, get_way(1));
 +    if (held_to == 2)
@@ -3088,30 +3338,31 @@ index 0000000..76abfd0
 +    else if (held_to == 0)
 +      MoveWord(piece + PIECE_BOTTOM, -get_way(3));
 +  }
-+  // The copy is where the one to quit was, and that one goes below: half a row up from where it is now.
-+  WriteFloat(row + PIECE_BOTTOM, ReadFloat(row + PIECE_BOTTOM) + step / 2);
-+  WriteFloat(row + PIECE_TOP, ReadFloat(row + PIECE_TOP) - step / 2);
-+
-+  ChangeWord(before.button + BUTTON_DOWN, button);
-+  ChangeWord(quit->button + BUTTON_UP, button);
-+  Write(button + BUTTON_UP, before.button);
-+  Write(button + BUTTON_DOWN, quit->button);
-+  for (const u32 piece : m_pieces)
++  // The copies are where the one to quit was, and have to be a row above and a row below where it is now.
++  for (u32 option = 0; option != OPTION_COUNT; ++option)
 +  {
-+    if (Read(piece) == CLASS_TEXT)
-+      Write(piece + TEXT_STRING, STRING);
++    const float way = option == OPTION_PHOTO ? quit_way - step : quit_way + step;
++    WriteFloat(new_rows[option] + PIECE_BOTTOM, ReadFloat(new_rows[option] + PIECE_BOTTOM) - way);
++    WriteFloat(new_rows[option] + PIECE_TOP, ReadFloat(new_rows[option] + PIECE_TOP) + way);
 +  }
-+  PutText(STRING, GetName());
++
++  const u32 photo = buttons[OPTION_PHOTO], exit = buttons[OPTION_EXIT];
++  ChangeWord(before.button + BUTTON_DOWN, photo);
++  ChangeWord(quit->button + BUTTON_UP, photo);
++  ChangeWord(quit->button + BUTTON_DOWN, exit);
++  Write(photo + BUTTON_UP, before.button);
++  Write(photo + BUTTON_DOWN, quit->button);
++  Write(exit + BUTTON_UP, quit->button);
++  Write(exit + BUTTON_DOWN, 0);
 +  // An event is where its number says from the first of the game, so this can be anywhere.
 +  const u32 events = Read(hud + HUD_EVENTS);
 +  const u32 number = (CLICK_EVENT - events + EVENT_SIZE - 1) / EVENT_SIZE;
 +  Write(events + number * EVENT_SIZE, 0);
 +  Write(events + number * EVENT_SIZE + 4, STORE_CLICK);
 +  Write(events + number * EVENT_SIZE + 8, 1);
-+  Write(button + BUTTON_EVENTS, number);
-+  Write(NEW_BUTTON, button);
-+  Write(NEW_LIGHT, ReadList(Read(button + BUTTON_CHILD) + CHILDREN).front());
-+  Write(NEW_ARROW, arrow);
++  Write(photo + BUTTON_EVENTS, number);
++  // It opens the same question as the one to quit, with other words: ExitQuestion.
++  Write(exit + BUTTON_EVENTS, Read(quit->button + BUTTON_EVENTS));
 +
 +  const u32 container = PIECES + PIECE_SIZE * u32(m_pieces.size());
 +  for (u32 i = 0; i != PIECE_SIZE; i += 4)
@@ -3124,9 +3375,7 @@ index 0000000..76abfd0
 +  if (std::ranges::find(rows, chosen, &Row::button) == rows.end())
 +  {
 +    chosen = rows.front().button;
-+    Write(chosen + SELECTED, 1);
-+    for (const u32 part : ReadList(Read(chosen + BUTTON_CHILD) + CHILDREN))
-+      Write(part + SELECTED, 1);
++    Select(hud, chosen, true);
 +  }
 +  Write(NEXT_BUTTON, chosen);
 +  Write(NEXT_CHILD, container);
@@ -3148,9 +3397,22 @@ index 0000000..76abfd0
 +  Write(SAVED_MAGIC, 0);
 +}
 +
++namespace {
++bool IsOptionChosen(u32 option)
++{
++  const u32 light = Read(NEW_OPTIONS + NEW_OPTION_SIZE * option + NEW_LIGHT);
++  return Read(SAVED_MAGIC) == MAGIC && light && Read(light + SELECTED);
++}
++}  // namespace
++
 +bool PhotoMenu::IsChosen()
 +{
-+  return Read(SAVED_MAGIC) == MAGIC && Read(Read(NEW_LIGHT) + SELECTED);
++  return IsOptionChosen(OPTION_PHOTO) || IsOptionChosen(OPTION_EXIT);
++}
++
++bool PhotoMenu::IsExitChosen() const
++{
++  return m_here && IsOptionChosen(OPTION_EXIT);
 +}
 +
 +bool PhotoMenu::Update(u32 hud)
@@ -3175,14 +3437,32 @@ index 0000000..76abfd0
 +      Add(hud, focus, page, rows);
 +    return false;
 +  }
-+  const u32 button = Read(NEW_BUTTON);
-+  // It blinks like the ones of the game, a tenth of a second each way.
++  // The game selects what the pointer was over when the menu appeared, but it always begins on the first one.
++  if (ciface::Unified::IsPauseUntouched())
++  {
++    const std::vector<Row> rows = FindRows(Read(page + PAGE_CHILD));
++    if (!rows.empty() && Read(focus + FOCUS_BUTTON) != rows.front().button)
++    {
++      for (const Row& row : rows)
++        Select(hud, row.button, row.button == rows.front().button);
++      Write(focus + FOCUS_BUTTON, rows.front().button);
++    }
++  }
++  // They blink like the ones of the game, a tenth of a second each way.
 +  const auto time = std::chrono::steady_clock::now().time_since_epoch();
 +  const bool blink = std::chrono::duration_cast<std::chrono::milliseconds>(time).count() / 100 % 2;
-+  Set(Read(NEW_ARROW) + PIECE_SHOWN, Read(Read(NEW_LIGHT) + SELECTED) && blink);
-+  // The language may be another one after loading a state.
-+  if (const std::u16string name = GetName(); GetText(STRING) != name)
-+    PutText(STRING, name);
++  for (u32 option = 0; option != OPTION_COUNT; ++option)
++  {
++    const u32 words = NEW_OPTIONS + NEW_OPTION_SIZE * option;
++    if (!Read(words + NEW_BUTTON))
++      continue;
++    Set(Read(words + NEW_ARROW) + PIECE_SHOWN, IsOptionChosen(option) && blink);
++    // The language may be another one after loading a state.
++    const u32 string = STRINGS + TEXT_SIZE * option;
++    if (const std::u16string name = GetName(option); GetText(string) != name)
++      PutText(string, name);
++  }
++  const u32 button = Read(NEW_OPTIONS + NEW_BUTTON);
 +  if (!Read(button + BUTTON_CLICKED))
 +    return false;
 +  Write(button + BUTTON_CLICKED, 0);
@@ -3191,10 +3471,10 @@ index 0000000..76abfd0
 +}  // namespace moderngekko
 diff --git a/src/runtime/photo_menu.hpp b/src/runtime/photo_menu.hpp
 new file mode 100644
-index 0000000..3330d51
+index 0000000..e5fa5fc
 --- /dev/null
 +++ b/src/runtime/photo_menu.hpp
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,36 @@
 +#pragma once
 +
 +#include <cstdint>
@@ -3203,17 +3483,18 @@ index 0000000..3330d51
 +#include <vector>
 +
 +namespace moderngekko {
-+// Adds the photo mode to the pause menu of the game, right before the option to quit. It's made of the same
-+// pieces as the rest of the menu.
++// Adds two options to the pause menu of the game, around the one to go back to the main menu: the photo mode and,
++// the last one, to close the game. They are made of the same pieces as the rest of the menu.
 +class PhotoMenu
 +{
 +public:
-+  // Once per frame, with the address of the HUD object. Whether the player has just chosen it.
++  // Once per frame, with the address of the HUD object. Whether the player has just chosen the photo mode.
 +  bool Update(std::uint32_t hud);
 +  // Whether the pause menu, and none of its pages, is what the player is on.
 +  bool IsHere() const { return m_here; }
-+  // Whether it's the option the player is on.
++  // Whether the player is on one of the new options, or on the one that closes the game.
 +  static bool IsChosen();
++  bool IsExitChosen() const;
 +
 +private:
 +  struct Row
@@ -3492,10 +3773,10 @@ index 0000000..3f36187
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..9d93051
+index 0000000..f27dc1f
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1225 @@
+@@ -0,0 +1,1287 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -3508,6 +3789,7 @@ index 0000000..9d93051
 +#include <bit>
 +#include <chrono>
 +#include <cmath>
++#include <cstdlib>
 +#include <cstdint>
 +#include <numbers>
 +#include <optional>
@@ -3523,6 +3805,7 @@ index 0000000..9d93051
 +#include "guest_memory.hpp"
 +#include "options_pages.hpp"
 +#include "photo_camera.hpp"
++#include "exit_question.hpp"
 +#include "photo_menu.hpp"
 +#include "prompts.hpp"
 +
@@ -3572,8 +3855,6 @@ index 0000000..9d93051
 +constexpr u32 FRONT_END_NEW_GAME_VIDEO = 10;
 +constexpr u32 HUD_PAUSE_POINTER = 0x9AC;
 +constexpr u32 HUD_PAUSED = 0x9B0;
-+constexpr u32 HUD_PAUSE_CUTSCENE = 0xA0C;
-+constexpr u32 HUD_PAUSE_SKIPPABLE_CUTSCENE = 0xA1C;
 +// 1 while something, like a memento, is being looked at closely. The game is paused then.
 +constexpr u32 HUD_OBJECT = 0xC10;
 +constexpr u32 HUD_CURSOR = 0xDA8 + 12;
@@ -3641,6 +3922,30 @@ index 0000000..9d93051
 +  return cursor == CURSOR_NONE && owner != 0 && owner == hand_owner;
 +}
 +
++// The computers of the game: the window on their screen and the keyboard to write in it. The pointer is a hand there,
++// or an arrow over what can be clicked, and it belongs to the HUD itself.
++constexpr u32 HUD_FOCUS = 0x1DA4;
++constexpr u32 FOCUS_BUTTON = 0x18;
++constexpr u32 FOCUS_PAGE = 0x1C;
++constexpr u32 PAGE_KEYBOARD = 0x1F;
++constexpr u32 PAGE_COMPUTER = 0x20;
++// The pause menu in a cutscene that can be skipped and in one that can't.
++constexpr u32 PAGE_PAUSE_SKIPPABLE = 0x26;
++constexpr u32 PAGE_PAUSE_CUTSCENE = 0x27;
++
++// The page that the player is on, or 0.
++u32 GetPage(u32 hud)
++{
++  const u32 focus = Read(hud + HUD_FOCUS);
++  return Read(hud + HUD_FOCUS + 4) > focus ? Read(focus + FOCUS_PAGE) : 0;
++}
++
++bool IsComputer(u32 hud)
++{
++  const u32 page = GetPage(hud);
++  return (page == PAGE_KEYBOARD || page == PAGE_COMPUTER) && Read(Read(hud + HUD_CURSOR)) == hud;
++}
++
 +Screen GetScreen(u32 hud, u32 cursor, bool hand_busy)
 +{
 +  if (cursor == CURSOR_NONE && Read(hud + HUD_FRONT_END))
@@ -3654,6 +3959,8 @@ index 0000000..9d93051
 +    if (front_end != FRONT_END_NEW_GAME_VIDEO)
 +      return Screen::Menu;
 +  }
++  if (IsComputer(hud))
++    return Screen::Computer;
 +  if (cursor == CURSOR_MENU)
 +    return Screen::Menu;
 +  if (cursor == CURSOR_NONE && Read(hud + HUD_PAUSED) && Read(hud + HUD_OBJECT) == 1)
@@ -3691,7 +3998,6 @@ index 0000000..9d93051
 +    m_was_held = held;
 +    ++m_frames;
 +
-+    const auto shown = [&](u32 page) { return Read(hud + page) && Read(hud + page + 4); };
 +    // Presses for some frames, then waits for the menu to react.
 +    const auto tap = [&](unsigned int button) {
 +      SetScriptedInput(true, m_frames % 16 < 5 ? button : 0);
@@ -3709,11 +4015,11 @@ index 0000000..9d93051
 +      return;
 +    case Step::Pause:
 +      SetScriptedInput(true, m_frames < 6 ? WII_1 : 0);
-+      if (shown(HUD_PAUSE_SKIPPABLE_CUTSCENE))
++      if (GetPage(hud) == PAGE_PAUSE_SKIPPABLE)
 +        Go(Step::Skip);
 +      else if (m_or_pause && Read(hud + HUD_PAUSED) && m_frames > 20)
 +        Finish();
-+      else if (!m_or_pause && shown(HUD_PAUSE_CUTSCENE))
++      else if (!m_or_pause && GetPage(hud) == PAGE_PAUSE_CUTSCENE)
 +        Go(Step::Resume);
 +      else if (m_frames > 90)
 +        Finish();
@@ -3771,16 +4077,12 @@ index 0000000..9d93051
 +  bool m_or_pause = false;
 +};
 +
-+// The keyboard on which the name of a profile is written: an object in the HUD's.
++// The keyboard on which the name of a profile is written, and what the computers ask for: an object in the HUD's.
 +constexpr u32 HUD_KEYBOARD = 0xE48;
 +constexpr u32 KEYBOARD_ACTIVE = 0x60;
 +constexpr u32 KEYBOARD_TEXT = 0x68;
 +constexpr u32 KEYBOARD_LENGTH = 0x7C;
 +constexpr u32 KEYBOARD_PAGE = 0x3B0;
-+// What the pointer is on: the page and the button.
-+constexpr u32 HUD_FOCUS = 0x1DA4;
-+constexpr u32 FOCUS_BUTTON = 0x18;
-+constexpr u32 FOCUS_PAGE = 0x1C;
 +// A button has where it is on a screen of 640x480 (left, top, right and bottom), the ones next to it
 +// in each direction, and which event a click on it is.
 +constexpr u32 BUTTON_CLASS = 0x803F44C0;
@@ -3808,23 +4110,34 @@ index 0000000..9d93051
 +{
 +  const u32 events = Read(hud + HUD_EVENTS);
 +  const u32 event_count = (Read(hud + HUD_EVENTS + 4) - events) / EVENT_SIZE;
++  const auto clicks = [&](u32 button) {
++    const u32 click = Read(button + BUTTON_CLICK);
++    return Read(button) == BUTTON_CLASS && click < event_count &&
++           Read(events + click * EVENT_SIZE + 4) == function && Read(events + click * EVENT_SIZE + 8) == argument;
++  };
 +  std::vector<u32> buttons{Read(Read(hud + HUD_FOCUS) + FOCUS_BUTTON)};
 +  for (std::size_t i = 0; i != buttons.size() && i != 100; ++i)
 +  {
 +    const u32 button = buttons[i];
 +    if (Read(button) != BUTTON_CLASS)
 +      continue;
-+    const u32 click = Read(button + BUTTON_CLICK);
-+    if (click < event_count && Read(events + click * EVENT_SIZE + 4) == function &&
-+        Read(events + click * EVENT_SIZE + 8) == argument)
-+    {
++    if (clicks(button))
 +      return button;
-+    }
 +    for (u32 side = 0; side != 5; ++side)
 +    {
 +      const u32 next = Read(button + BUTTON_NEIGHBORS + 4 * side);
 +      if (next && std::ranges::find(buttons, next) == buttons.end())
 +        buttons.push_back(next);
++    }
++  }
++  // No other button leads to the "#" of the computers, but it's among them in memory.
++  if (function == KEYBOARD_CLICK && buttons.size() > 1)
++  {
++    const auto [first, last] = std::ranges::minmax(buttons);
++    for (u32 button = first; button < last && last - first < 0x10000; button += 0x10)
++    {
++      if (clicks(button))
++        return button;
 +    }
 +  }
 +  return 0;
@@ -3835,24 +4148,24 @@ index 0000000..9d93051
 +  return Read(button + BUTTON_FOCUSED) && Read(Read(hud + HUD_FOCUS) + FOCUS_BUTTON) == button;
 +}
 +
-+bool IsWritingName(u32 hud)
++bool IsWriting(u32 hud)
 +{
 +  const u32 focus = Read(hud + HUD_FOCUS);
 +  // The question of whether to save goes over the keyboard, with a pointer of its own.
-+  return Read(Read(hud + HUD_CURSOR)) == hud + HUD_FRONT_END_POINTER &&
++  return (Read(Read(hud + HUD_CURSOR)) == hud + HUD_FRONT_END_POINTER || IsComputer(hud)) &&
 +         Read(hud + HUD_KEYBOARD + KEYBOARD_ACTIVE) && focus &&
 +         Read(focus + FOCUS_PAGE) == Read(hud + HUD_KEYBOARD + KEYBOARD_PAGE);
 +}
 +
 +// Clicks on the keyboard of the game what is typed on the real one, so that it writes, sounds and
 +// lights up as always. Only the keys that it shows can be clicked, so the rest do nothing.
-+class NameTyper
++class Typer
 +{
 +public:
 +  void Update(u32 hud)
 +  {
 +    using namespace ciface::Unified;
-+    const bool writing = IsWritingName(hud);
++    const bool writing = IsWriting(hud);
 +    SetTyping(writing);
 +    if (!writing)
 +    {
@@ -3877,13 +4190,17 @@ index 0000000..9d93051
 +        SetScriptedInput(true, WII_A);
 +        Go(Step::Press);
 +      }
-+      else if (m_frames > 30)
++      else if (IsLate(AIM_LIMIT))
 +      {
 +        Finish(hud);
 +      }
++      else if (IsLate(AIM_REST))
++      {
++        Point(true);
++      }
 +      return;
 +    case Step::Press:
-+      if (Read(keyboard + KEYBOARD_LENGTH) != m_length || m_frames > 4)
++      if (Read(keyboard + KEYBOARD_LENGTH) != m_length || (m_frames > 4 && IsLate(PRESS_LIMIT)))
 +        Finish(hud);
 +      return;
 +    case Step::Back:
@@ -3904,11 +4221,35 @@ index 0000000..9d93051
 +    Back,
 +  };
 +
++  using Clock = std::chrono::steady_clock;
++  // The hand takes a while to get to a key on the other side of the keyboard, however many frames there are.
++  static constexpr std::chrono::milliseconds AIM_LIMIT{600};
++  static constexpr std::chrono::milliseconds AIM_REST{40};
++  static constexpr float AIM_TURN_SECONDS = 0.2f;
++  static constexpr std::chrono::milliseconds PRESS_LIMIT{35};
++
 +  void Go(Step step)
 +  {
 +    m_step = step;
 +    m_frames = 0;
++    m_step_start = Clock::now();
 +  }
++
++  // The game stops its pointer a bit before where the Wii Remote points, sometimes between two keys. Going around the
++  // middle of the key makes it get there.
++  void Point(bool around) const
++  {
++    const u32 area = m_button + BUTTON_AREA;
++    const float left = ReadFloat(area), top = ReadFloat(area + 4);
++    const float right = ReadFloat(area + 8), bottom = ReadFloat(area + 12);
++    const float turn = 2 * std::numbers::pi_v<float> *
++                       std::chrono::duration<float>(Clock::now() - m_step_start - AIM_REST).count() / AIM_TURN_SECONDS;
++    const float x = (left + right) / 2 + (around ? (right - left) / 2 * std::sin(turn) : 0);
++    const float y = (top + bottom) / 2 + (around ? (bottom - top) / 2 * std::cos(turn) : 0);
++    ciface::Unified::SetScriptedPointer(ciface::Unified::PointerPosition{x / 320 - 1, 1 - y / 240});
++  }
++
++  bool IsLate(Clock::duration limit) const { return Clock::now() - m_step_start > limit; }
 +
 +  static void Release()
 +  {
@@ -3944,15 +4285,14 @@ index 0000000..9d93051
 +    m_button = FindButton(hud, KEYBOARD_CLICK, u32(key));
 +    if (!m_button)
 +      return;
-+    const u32 area = m_button + BUTTON_AREA;
-+    SetScriptedPointer(PointerPosition{(ReadFloat(area) + ReadFloat(area + 8)) / 640 - 1,
-+                                       1 - (ReadFloat(area + 4) + ReadFloat(area + 12)) / 480});
++    Point(false);
 +    SetScriptedInput(true, 0);
 +    Go(Step::Aim);
 +  }
 +
 +  Step m_step = Step::Idle;
 +  int m_frames = 0;
++  Clock::time_point m_step_start{};
 +  u32 m_button = 0;
 +  u32 m_length = 0;
 +};
@@ -4671,7 +5011,7 @@ index 0000000..9d93051
 +  s_picture.removed_noise = u32(std::lround((100 - std::clamp(graphics.noise, 0, 100)) * 2.56f));
 +}
 +
-+void UpdateShatteredMemories()
++bool UpdateShatteredMemories()
 +{
 +  static CutsceneSkipper skipper;
 +  Set(PIXEL_WIDTH, std::bit_cast<u32>(s_picture.pixel_width));
@@ -4681,7 +5021,7 @@ index 0000000..9d93051
 +  Set(SHORTEST_FRAME, std::bit_cast<u32>(s_picture.shortest_frame));
 +  const u32 hud = Read(HUD_POINTER);
 +  if (!hud)
-+    return;
++    return false;
 +  const u32 entry = Read(hud + HUD_CURSOR);
 +  const u32 cursor = entry ? Read(entry + 4) : u32{CURSOR_NONE};
 +  ciface::Unified::SetHolders(GetHolders());
@@ -4703,7 +5043,7 @@ index 0000000..9d93051
 +  // Only the circle. The eye of the first person scenes always stays.
 +  ciface::Unified::SetHiddenPointer(hide_cursor ? GetPointer(hud, CURSOR_AIM).texture : 0);
 +  skipper.Update(hud, cursor);
-+  static NameTyper typer;
++  static Typer typer;
 +  typer.Update(hud);
 +  static QuestionCanceller canceller;
 +  canceller.Update(hud, cursor);
@@ -4713,20 +5053,23 @@ index 0000000..9d93051
 +  static PhotoCamera photo_camera;
 +  if (photo_menu.Update(hud))
 +    photo_camera.Open();
++  static ExitQuestion exit_question;
++  const bool exits = exit_question.Update(hud, photo_menu.IsHere(), photo_menu.IsExitChosen());
 +  photo_camera.Update(Read(hud + HUD_PAUSED) && photo_menu.IsHere());
 +  s_startup_intros.Update(hud);
 +  ReplacePrompts(GetPartsShift(hud));
 +  static Prompts prompts;
 +  prompts.Update(hud, GetPartsShift(hud));
 +  RefreshSnow();
++  return exits;
 +}
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.hpp b/src/runtime/shattered_memories.hpp
 new file mode 100644
-index 0000000..4298ab5
+index 0000000..173cac7
 --- /dev/null
 +++ b/src/runtime/shattered_memories.hpp
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,15 @@
 +#pragma once
 +
 +#include "moderngekko/runtime.hpp"
@@ -4734,8 +5077,9 @@ index 0000000..4298ab5
 +struct BootParameters;
 +
 +namespace moderngekko {
-+// Silent Hill: Shattered Memories (USA). Call it once per frame, from the present hook.
-+void UpdateShatteredMemories();
++// Silent Hill: Shattered Memories (USA). Call it once per frame, from the present hook. Whether the player has just
++// chosen to close the game.
++bool UpdateShatteredMemories();
 +// The shape of the picture, the view of the camera and the noise. Call it before booting.
 +void SetShatteredMemoriesPicture(const GraphicsSettings& graphics);
 +// Takes out what the game shows before its main menu. Call it before booting.

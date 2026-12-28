@@ -35,6 +35,9 @@ F11 switches between full screen and a window.
 
 Photo Mode is in the pause menu, while playing: free camera, angles, lens, blur, filters, frames and more.
 The photos are saved in Pictures\SHSM_Wii.
+The last option of the pause menu, Exit Game, closes the game after asking you to confirm.
+
+On the computers in the game you can type with your keyboard.
 
 In Video, "Hide cursor" hides the circle you aim with while playing as Harry: one switch for keyboard and
 mouse (off by default) and one for controllers (on by default). They are also in the options of the game.

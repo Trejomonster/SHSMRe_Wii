@@ -19,7 +19,7 @@
 | Skip cutscene | `Esc` | View | Create |
 | Pause | `Esc` | Menu | Options |
 
-Keys can be changed in the launcher or in **Pause › Options › Controls**.
+Keys can be changed in the launcher or in **Pause › Options › Controls**. Profile names and passwords are typed with the keyboard.
 
 | Key | |
 | --- | --- |

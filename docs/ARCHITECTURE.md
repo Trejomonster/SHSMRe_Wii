@@ -31,9 +31,10 @@ Game-specific code, in `src/runtime/`:
 
 | File | Purpose |
 | --- | --- |
-| `shattered_memories.cpp` | Game state: screens, camera, FOV, aspect, cutscene skipping, prompts text, name entry |
+| `shattered_memories.cpp` | Game state: screens, camera, FOV, aspect, cutscene skipping, prompts text, typing names and passwords |
 | `options_pages.cpp`, `game_settings.cpp` | Video, Audio and Controls tabs built from copies of the game's own menu pieces |
-| `photo_menu.cpp`, `photo_camera.cpp` | Photo mode entry in the pause menu and camera override |
+| `photo_menu.cpp`, `photo_camera.cpp` | Photo mode and exit entries in the pause menu, and camera override |
+| `exit_question.cpp` | Confirmation before closing the game |
 | `prompts.cpp` | Replaces the Wii Remote gesture prompts |
 | `menu_sounds.cpp` | Reads the menu sounds from the user's `data.arc` |
 
@@ -60,7 +61,8 @@ The runtime talks to the patched game through memory it does not use:
 | `0x80002330` | FOV and static filter |
 | `0x80002380` | Photo mode camera |
 | `0x93E00000` | Options tabs |
-| `0x93F00000` | Photo mode row in the pause menus |
+| `0x93F00000` | Added rows in the pause menus |
+| `0x93F40000` | Exit confirmation |
 | `0x93F80000` | Replaced prompts |
 
 ## Launcher
