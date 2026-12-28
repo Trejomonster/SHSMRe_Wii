@@ -2,8 +2,10 @@
 //! queda cada boton: con esa lista se atienden despues el raton y el teclado.
 
 use crate::{
+    actualizar::{Nueva, VERSION},
     canal::Canal,
     dibujo::*,
+    frase,
     juego::Informe,
     pantalla::{self, Tamano, FORMAS},
     perfil::{Ajustes, Barra},
@@ -38,6 +40,8 @@ pub enum Accion {
     /// Esperar a que se pulse la tecla nueva de esa funcion.
     Tecla(usize), TeclasDeFabrica,
     Atajo, VerJuego, VerPartidas, VerRegistro,
+    /// Buscar si hay version nueva o, si ya se sabe que la hay, enseñarla.
+    Actualizaciones, ActualizarAhora, ActualizarLuego, ActualizarCancelar,
     /// Zona que no hace nada, pero tapa lo que tiene debajo.
     Nada,
 }
@@ -49,6 +53,23 @@ pub enum Linea { Texto(Frase), Salida(String) }
 
 #[derive(Clone)]
 pub struct Escrito { pub b: Barra, pub texto: String, pub empezado: bool }
+
+/// En que punto esta la actualizacion del launcher.
+#[derive(Default)]
+pub struct Actualiza {
+    pub puede: bool,
+    pub buscando: bool,
+    pub nueva: Option<Nueva>,
+    /// Su ventana, delante de todo lo demas.
+    pub abierta: bool,
+    pub bajando: Option<Canal>,
+    pub tanto: f32,
+    /// Lo bajado. Sin ello, se esta instalando.
+    pub detalle: Option<String>,
+    pub scroll: f32,
+    /// Hasta donde se puede bajar por las novedades.
+    pub tope: Cell<f32>,
+}
 
 /// Todo lo que se ve depende de esto y de nada mas.
 pub struct Estado {
@@ -84,13 +105,14 @@ pub struct Estado {
     pub foco: Option<Accion>,
     pub scroll: f32,
     pub scroll_registro: f32, // desde el final
+    pub act: Actualiza,
 }
 impl Estado {
     pub fn listo(&self) -> bool { self.extraido && self.construido }
     /// Hay juego, pero esta version trae otro mas nuevo.
     pub fn por_actualizar(&self) -> bool { self.extraido && self.novedad && self.copia_buena() }
     pub fn copia_buena(&self) -> bool { self.copia.as_ref().is_some_and(|c| c.bien) }
-    pub fn ocupado(&self) -> bool { self.obra.is_some() || self.jugando }
+    pub fn ocupado(&self) -> bool { self.obra.is_some() || self.jugando || self.act.bajando.is_some() }
 }
 
 const HIELO: Color = c(0x6fd3ff, 1.0);
@@ -120,6 +142,8 @@ const I_DER: &str = "M9 18L15 12L9 6";
 const I_ABAJO: &str = "M6 9L12 15L18 9";
 const I_BIEN: &str = "M5 12.5L10 17.5L19 7";
 const I_MAL: &str = "M7 7L17 17 M17 7L7 17";
+const I_RECARGA: &str = "M21 2L21 8L15 8 M3 12a9 9 0 0 1 15-6.7L21 8 M3 22L3 16L9 16 M21 12a9 9 0 0 1-15 6.7L3 16";
+const I_BAJAR: &str = "M12 3L12 15 M7 10L12 15L17 10 M4 20L20 20";
 const I_JUGAR: &str = "M6 4L20 12L6 20z";
 const GRIETA_A: &str = "M0 14 L24 22 L42 15 L63 29 L86 24 M24 22 L19 41 L36 53 L28 76 M42 15 L52 0 M63 29 L74 48 L96 58 M19 41 L0 49 M36 53 L56 62";
 const GRIETA_B: &str = "M12 0 L24 22 L48 36 L68 38 M36 53 L47 76 M74 48 L66 76";
@@ -165,6 +189,7 @@ impl<'a> Ui<'a> {
         self.barra();
         self.idiomas();
         self.menu();
+        self.actualizacion();
         self.aviso();
         (self.zonas.take(), self.contenido.get())
     }
@@ -364,11 +389,124 @@ impl<'a> Ui<'a> {
             y += 45.0;
         }
         if !e.plegado {
-            let y = self.alto - 76.5;
+            let y = self.alto - if e.act.puede { 118.5 } else { 76.5 };
             self.p.linea(12.0, y, w - 13.0, y, 1.0, BORDE);
             self.p.texto(self.t(T::PieCopia), 20.0, y + 12.0, 200.0, letra(11.0, 600, SUAVE));
             self.p.texto("R5WEA4 (Wii USA)", 20.0, y + 28.0, 200.0, letra(11.0, 400, TENUE));
             self.p.texto(self.t(T::PieSin), 20.0, y + 44.0, 200.0, letra(11.0, 400, TENUE));
+        }
+        if e.act.puede { self.boton_actualizar(rect(12.0, self.alto - 46.0, w - 25.0, 34.0)); }
+    }
+
+    /// Busca versiones nuevas; cuando la hay, lo dice y abre su ventana. Con el menu plegado, solo el icono.
+    fn boton_actualizar(&self, r: Rect) {
+        let act = &self.e.act;
+        let activo = !act.buscando && !self.e.ocupado();
+        let s = activo && self.sobre(Accion::Actualizaciones);
+        let hay = act.nueva.is_some();
+        let k = if activo { 1.0 } else { 0.55 };
+        self.p.caja(r, 8.0, Relleno::Liso(if hay { con(HIELO, if s { 0.30 } else { 0.18 }) } else if s { con(HIELO, 0.14) } else { c(0x141f2e, 0.72) }));
+        self.p.borde(r, 8.0, 1.0, if hay { con(HIELO, 0.7) } else if s { BORDE_FUERTE } else { BORDE }, false);
+        let color = if hay || s { BLANCO } else { SUAVE };
+        let icono = if hay { I_BAJAR } else { I_RECARGA };
+        let y = r.y + (r.h - 14.0) / 2.0;
+        if self.e.plegado {
+            self.p.icono(icono, r.x + (r.w - 14.0) / 2.0, y, 14.0, 2.0, con(if hay { HIELO } else { color }, k));
+        } else {
+            let texto = match &act.nueva {
+                _ if act.buscando => self.t(T::ActBuscando).to_string(),
+                Some(n) => frase!(ActHay, n.nombre()).texto(self.e.idioma),
+                None => self.t(T::ActBuscar).to_string(),
+            };
+            let l = letra(12.0, 600, con(color, k));
+            let n = self.ancho_de(&texto, &l).min(r.w - 38.0);
+            let x = r.x + (r.w - n - 23.0) / 2.0;
+            self.p.icono(icono, x, y, 14.0, 2.0, con(if hay { HIELO } else { color }, k));
+            self.p.rotulo(&texto, rect(x + 23.0, r.y, n + 4.0, r.h), l);
+        }
+        self.zona(r, Accion::Actualizaciones, activo);
+    }
+
+    /// La ventana de la version nueva: que trae y el boton de instalarla.
+    fn actualizacion(&self) {
+        let act = &self.e.act;
+        let Some(n) = act.nueva.as_ref().filter(|_| act.abierta) else { return };
+        let i = self.e.idioma;
+        // Mientras esta abierta, lo de detras no se puede pulsar.
+        self.zonas.borrow_mut().clear();
+        let todo = rect(0.0, 0.0, self.ancho, self.alto);
+        self.p.caja(todo, 0.0, Relleno::Liso(c(0x04070c, 0.72)));
+        self.zona(todo, Accion::Nada, false);
+
+        let w = 580f32.min(self.ancho - 48.0);
+        let (x, dentro) = ((self.ancho - w) / 2.0, w - 56.0);
+        let lt = letra(20.0, 700, BLANCO).lineas();
+        let ls = letra(12.5, 400, SUAVE).lineas();
+        let titulo = self.t(T::ActTitulo);
+        let sub = frase!(ActSub, VERSION, n.nombre(), n.bytes.div_ceil(1_000_000)).texto(i);
+        let mide = |s: &str, l: &Letra| self.p.d.mide(s, dentro, l).1;
+        let (ht, hs) = (mide(titulo, &lt), mide(&sub, &ls));
+        let (nota, ln) = match &self.e.aviso {
+            Some((f, bien, _)) => (f.texto(i), letra(12.5, 600, if *bien { VERDE } else { c(0xff98a3, 1.0) }).lineas()),
+            None => (self.t(T::ActConserva).to_string(), ls),
+        };
+        let hc = mide(self.t(T::ActConserva), &ls).max(38.0).max(mide(&nota, &ln));
+
+        let novedades = |y0: f32| {
+            let mut y = y0;
+            for v in &n.versiones {
+                y += self.texto(&frase!(ActNovedades, &v.nombre).texto(i), x + 44.0, y, dentro - 32.0, letra(13.0, 700, HIELO_CLARO).lineas()) + 8.0;
+                let sin = [self.t(T::ActSinNotas).to_string()];
+                for s in if v.cambios.is_empty() { &sin[..] } else { &v.cambios[..] } {
+                    if self.ve() { self.p.circulo(x + 49.0, y + 9.5, 2.2, HIELO); }
+                    y += self.texto(s, x + 62.0, y, dentro - 50.0, letra(12.5, 400, TEXTO).lineas()) + 7.0;
+                }
+                y += 9.0;
+            }
+            y - y0 - 16.0
+        };
+        let largo = self.mide(|| novedades(0.0));
+        let fijo = 26.0 + ht + 6.0 + hs + 18.0 + 18.0 + hc + 18.0 + 38.0 + 24.0;
+        let hn = (largo + 30.0).min(self.alto - 48.0 - fijo).max(70.0);
+        let h = fijo + hn;
+        let r = rect(x, (self.alto - h) / 2.0, w, h);
+        self.p.halo(r, 14.0, 34.0, c(0, 0.7));
+        self.p.caja(r, 14.0, Relleno::Liso(c(0x0c1420, 1.0)));
+        self.p.borde(r, 14.0, 1.0, BORDE_FUERTE, false);
+        self.p.texto(titulo, x + 28.0, r.y + 26.0, dentro, lt);
+        self.p.texto(&sub, x + 28.0, r.y + 26.0 + ht + 6.0, dentro, ls);
+
+        let q = rect(x + 28.0, r.y + 26.0 + ht + 6.0 + hs + 18.0, dentro, hn);
+        self.p.caja(q, 9.0, Relleno::Liso(c(0x070b11, 0.9)));
+        self.p.borde(q, 9.0, 1.0, BORDE, false);
+        let tope = (largo + 30.0 - hn).max(0.0);
+        act.tope.set(tope);
+        let baja = act.scroll.clamp(0.0, tope);
+        self.p.recortado(rect(q.x, q.y + 1.0, q.w, q.h - 2.0), || { novedades(q.y + 15.0 - baja); });
+        if tope > 0.5 {
+            let alto = (hn - 12.0) * hn / (largo + 30.0);
+            self.p.caja(rect(q.x + q.w - 9.0, q.y + 6.0 + (hn - 12.0 - alto) * baja / tope, 4.0, alto), 2.0, Relleno::Liso(con(HIELO, 0.4)));
+        }
+
+        let y = q.y + q.h + 18.0;
+        let by = r.y + r.h - 24.0 - 38.0;
+        if act.bajando.is_some() {
+            let que = self.t(if act.detalle.is_some() { T::ActBajando } else { T::ActInstalando });
+            self.p.rotulo(que, rect(x + 28.0, y, dentro - 130.0, 20.0), letra(12.5, 600, TEXTO));
+            if let Some(d) = &act.detalle { self.p.rotulo(d, rect(x + 28.0 + dentro - 130.0, y, 130.0, 20.0), letra(12.0, 400, SUAVE).lado(Lado::Derecha)); }
+            let b = rect(x + 28.0, y + 28.0, dentro, 8.0);
+            self.p.caja(b, 4.0, Relleno::Liso(c(0x1a2636, 1.0)));
+            let lleno = b.w * act.tanto / 100.0;
+            if lleno >= 1.0 { self.p.caja(rect(b.x, b.y, lleno.max(8.0), b.h), 4.0, Relleno::Lineal(90.0, &[(0.0, c(0x2896db, 1.0)), (1.0, HIELO)])); }
+            let a = self.boton_ancho(self.t(T::Cancelar));
+            self.boton(self.t(T::Cancelar), rect(x + 28.0 + dentro - a, by, a, 38.0), Accion::ActualizarCancelar, Estilo::Normal, act.detalle.is_some());
+        } else {
+            self.p.texto(&nota, x + 28.0, y, dentro, ln);
+            let a = self.boton_ancho(self.t(T::ActAhora)) + 14.0;
+            let l = self.boton_ancho(self.t(T::ActLuego));
+            let der = x + 28.0 + dentro;
+            self.boton(self.t(T::ActLuego), rect(der - a - 10.0 - l, by, l, 38.0), Accion::ActualizarLuego, Estilo::Normal, true);
+            self.boton(self.t(T::ActAhora), rect(der - a, by, a, 38.0), Accion::ActualizarAhora, Estilo::Principal, !self.e.ocupado());
         }
     }
 
@@ -423,11 +561,12 @@ impl<'a> Ui<'a> {
     }
 
     fn aviso(&self) {
-        let Some((f, bien, _)) = &self.e.aviso else { return };
+        // La ventana de actualizar lo enseña dentro.
+        let Some((f, bien, _)) = self.e.aviso.as_ref().filter(|_| !self.e.act.abierta) else { return };
         let s = f.texto(self.e.idioma);
         let l = letra(12.5, 600, BLANCO).lineas();
         let (w, h) = self.p.d.mide(&s, 460.0, &l);
-        let abajo = if self.e.pagina == Pagina::Inicio { 26.0 } else { 88.0 };
+        let abajo = if self.e.pagina == Pagina::Inicio { 192.0 } else { 88.0 };
         let r = rect(self.ancho - 26.0 - w.ceil() - 34.0, self.alto - abajo - h - 22.0, w.ceil() + 34.0, h + 22.0);
         self.p.halo(r, 9.0, 24.0, c(0, 0.45));
         self.p.caja(r, 9.0, Relleno::Liso(c(0x0c131e, 0.96)));

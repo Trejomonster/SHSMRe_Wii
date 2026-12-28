@@ -73,6 +73,8 @@ Hechas dentro del juego con su propio modo foto.
 4. Pulsa **Preparar y Compilar**. El launcher verifica el SHA-256 de los archivos del disco, los extrae y construye el juego.
 5. Pulsa **JUGAR**.
 
+El launcher busca versiones nuevas en GitHub al abrirse, o con **Buscar actualizaciones**, y las instala si aceptas. Tus partidas y ajustes se conservan.
+
 Requiere Windows 10 u 11 de 64 bits, una gráfica con Vulkan y su controlador al día, y unos 7 GB libres. Se recomienda un procesador con AVX2. Los programas no llevan firma digital, así que Windows puede mostrar un aviso.
 
 Para compilar el motor, el traductor y el launcher desde el código, consulta [BUILDING](docs/BUILDING.md).

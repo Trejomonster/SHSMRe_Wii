@@ -73,6 +73,10 @@ Command line: `--construir FOLDER [--desde-cero]` builds without a window, `--ve
 
 Button art in `profiles/textures` replaces the game's by texture hash, with one variant per device (`@ps`, `@xbox`, `@nintendo`, `@teclado`). The phone keypad includes original artwork, so only our transparent buttons (`profiles/phone`) are distributed; the launcher composites them over the texture from the user's disc.
 
+## Updates
+
+`actualizar.rs` reads the published releases from the GitHub API when the window opens and when the button is pressed. It downloads `SHSMRe_Wii.zip` from the newest one into `update/`, checks it against the SHA-256 GitHub gives for the file, and swaps `tools`, `toolchain` and the rest by renaming, the `.exe` last. If anything fails, or the PC turns off halfway, the previous files go back. `game`, `module`, `user`, `build` and `launcher.ini` are never replaced. It is off when another launcher runs this one (`RECOMPLAUNCHER` or `--data`).
+
 ## Other launchers
 
 `recomplauncher.json` lets [RecompLauncher](https://github.com/elripalda/RecompLauncher) and compatible launchers set the game up without this one's window. `externo.rs` implements what it calls; without these arguments nothing changes.

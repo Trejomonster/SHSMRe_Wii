@@ -12,6 +12,7 @@
 //!   --data CARPETA              guarda ahi todo lo que se escribe; por defecto, RECOMPLAUNCHER_DATA
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actualizar;
 mod cambios;
 mod canal;
 mod construir;

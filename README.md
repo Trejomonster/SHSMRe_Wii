@@ -73,6 +73,8 @@ Taken in the game with its own photo mode.
 4. Press **Prepare & Build**. The launcher verifies the SHA-256 of the disc's files, extracts them and builds the game.
 5. Press **PLAY**.
 
+The launcher looks for new versions on GitHub when it opens, or with **Check for updates**, and installs them if you accept. Your saves and settings are kept.
+
 Requires 64-bit Windows 10 or 11, a Vulkan GPU with current drivers and about 7 GB free. A CPU with AVX2 is recommended. The programs are not signed, so Windows may show a warning.
 
 To build the engine, translator and launcher from source, see [BUILDING](docs/BUILDING.md).

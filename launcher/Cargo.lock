@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "shattered-memories-launcher"
-version = "0.9.1"
+version = "0.9.2"
 dependencies = [
  "miniz_oxide",
  "nod",

@@ -2,11 +2,12 @@
 //! Si nada cambia no se pinta nada; la nieve solo cae con la ventana delante y sin el juego abierto.
 
 use crate::{
+    actualizar,
     canal::{Aviso, Canal, WM_AVISO},
     construir,
     dibujo::*,
     frase,
-    interfaz::{lateral, Accion, Escrito, Estado, Linea, Pagina, Ui, Zona, PIE, POMO},
+    interfaz::{lateral, Accion, Actualiza, Escrito, Estado, Linea, Pagina, Ui, Zona, PIE, POMO},
     juego, pantalla, perfil,
     perfil::{Ajustes, Barra},
     rutas::Rutas,
@@ -33,6 +34,7 @@ use windows::{
 
 const RELOJ: usize = 1;
 const APARATOS: usize = 2;
+const TAPADA: usize = 3;
 const COPOS: usize = 85;
 
 struct Capas {
@@ -63,6 +65,7 @@ struct Ventana {
     pulsada: Option<Accion>,
     arrastra: Option<(Barra, f32, f32)>, // la barra que se mueve, donde empieza y lo que mide
     y_jugar: bool, // se pidio "preparar y jugar"
+    relanzar: Option<PathBuf>, // el launcher ya actualizado, que se abre al cerrar este
     tx: Sender<Aviso>,
     rx: Receiver<Aviso>,
 }
@@ -82,8 +85,8 @@ pub fn abrir(r: Rutas, pagina: Pagina) -> Win<()> {
         // Si esta carpeta ya tiene su launcher abierto, se trae delante en vez de abrir otro.
         let titulo = windows::core::HSTRING::from("SHSMRe | Wii");
         let marca = juego::sha256(r.raiz.to_string_lossy().to_lowercase().as_bytes());
-        let candado = windows::core::HSTRING::from(format!("Local\\SHSMWii-{}", &marca[..16]));
-        let _candado = windows::Win32::System::Threading::CreateMutexW(None, false, &candado);
+        let nombre = windows::core::HSTRING::from(format!("Local\\SHSMWii-{}", &marca[..16]));
+        let candado = windows::Win32::System::Threading::CreateMutexW(None, false, &nombre);
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if let Ok(h) = FindWindowW(clase, &titulo) {
                 if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
@@ -123,10 +126,15 @@ pub fn abrir(r: Rutas, pagina: Pagina) -> Win<()> {
             ajustes: Ajustes::leer(&r, &equipo.monitores), sucio: false, escucha: None, escribe: None, origen: perfil::dato(&r, "game_copy").map(PathBuf::from).filter(|c| juego::es_wbfs(c)), copia: None, mirando: false,
             extraido: false, construido: false, novedad: false, obra: None, etapa: 0, tanto: 0.0, terminadas: 0, que: None, detalle: String::new(), registro: vec![],
             jugando: false, aviso: None, equipo, sobre: None, foco: None, scroll: 0.0, scroll_registro: 0.0,
+            act: Actualiza { puede: actualizar::disponible(&r), ..Default::default() },
         };
         let ya = Instant::now();
-        let mut v = Ventana { h: hwnd, r, d: Dibujo::nuevo()?, capas: None, e, zonas: vec![], contenido: 0.0, copos, inicio: ya, anterior: ya, cambio: ya - Duration::from_secs(1), reloj: false, delante: true, pulsada: None, arrastra: None, y_jugar: false, tx, rx };
+        let mut v = Ventana { h: hwnd, r, d: Dibujo::nuevo()?, capas: None, e, zonas: vec![], contenido: 0.0, copos, inicio: ya, anterior: ya, cambio: ya - Duration::from_secs(1), reloj: false, delante: true, pulsada: None, arrastra: None, y_jugar: false, relanzar: None, tx, rx };
         v.refrescar();
+        if v.e.act.puede {
+            if actualizar::acabar(&v.r) { v.avisar(frase!(ActHecha, actualizar::VERSION), true); }
+            v.buscar(false);
+        }
         let c = v.canal();
         thread::spawn(move || c.mandar(Aviso::Vulkan(sistema::hay_vulkan())));
         V.with(|x| *x.borrow_mut() = Some(v));
@@ -138,7 +146,11 @@ pub fn abrir(r: Rutas, pagina: Pagina) -> Win<()> {
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
-        V.with(|x| x.borrow_mut().take());
+        if let Some(exe) = V.with(|x| x.borrow_mut().take()).and_then(|v| v.relanzar) {
+            // Sin soltarlo, el nuevo creeria que esta carpeta ya tiene su launcher abierto.
+            if let Ok(c) = candado { let _ = CloseHandle(c); }
+            let _ = std::process::Command::new(&exe).current_dir(exe.parent().unwrap_or(&exe)).spawn();
+        }
     }
     Ok(())
 }
@@ -207,6 +219,10 @@ impl Ventana {
             WM_TIMER if wp.0 == APARATOS => {
                 unsafe { let _ = KillTimer(Some(self.h), APARATOS); }
                 self.oir();
+                cero
+            }
+            WM_TIMER if wp.0 == TAPADA => {
+                unsafe { let _ = KillTimer(Some(self.h), TAPADA); let _ = InvalidateRect(Some(self.h), None, false); }
                 cero
             }
             WM_TIMER => { self.paso(); cero }
@@ -286,7 +302,7 @@ impl Ventana {
                 let mut b = vec![0u16; 1024];
                 let n = unsafe { DragQueryFileW(d, 0, Some(&mut b)) } as usize;
                 unsafe { DragFinish(d) };
-                if n > 0 && !self.e.ocupado() { self.elegida(PathBuf::from(String::from_utf16_lossy(&b[..n]))); }
+                if n > 0 && !self.e.ocupado() && !self.e.act.abierta { self.elegida(PathBuf::from(String::from_utf16_lossy(&b[..n]))); }
                 cero
             }
             WM_AVISO => {
@@ -295,7 +311,7 @@ impl Ventana {
                 cero
             }
             WM_CLOSE => {
-                if let Some(o) = &self.e.obra { o.cancelar(); }
+                for o in [&self.e.obra, &self.e.act.bajando].into_iter().flatten() { o.cancelar(); }
                 None
             }
             _ => None,
@@ -411,8 +427,11 @@ impl Ventana {
             for f in &self.copos { p.circulo(f.x * w, f.y * h, f.r, c_nieve(f.a)); }
         }
         let ui = c.ui.as_ref().unwrap();
+        // El boton grande va encima de todo, menos de la ventana de actualizar.
+        let tapado = self.e.act.abierta;
+        if inicio && tapado { Ui::boton_inicio(&p, &self.e, w, h, 0.0); }
         let t = self.cambio.elapsed().as_secs_f32() / 0.18;
-        if t < 1.0 {
+        if t < 1.0 && !tapado {
             // El centro entra con un fundido corto; el marco no se mueve.
             let x = lateral(&self.e);
             let centro = rect(x, 0.0, w - x, if inicio { h } else { h - PIE });
@@ -423,8 +442,13 @@ impl Ventana {
         } else {
             p.mapa(ui, rect(0.0, 0.0, w, h), None, 1.0);
         }
-        if inicio { Ui::boton_inicio(&p, &self.e, w, h, self.inicio.elapsed().as_secs_f32()); }
-        unsafe { c.rt.EndDraw(None, None) }
+        if inicio && !tapado { Ui::boton_inicio(&p, &self.e, w, h, self.inicio.elapsed().as_secs_f32()); }
+        unsafe {
+            c.rt.EndDraw(None, None)?;
+            // Detras de otra ventana, lo pintado se pierde: se repite hasta que se vea.
+            if c.rt.CheckWindowState().contains(D2D1_WINDOW_STATE_OCCLUDED) { SetTimer(Some(self.h), TAPADA, 300, None); }
+        }
+        Ok(())
     }
 
     // --- Acciones ---
@@ -568,7 +592,58 @@ impl Ventana {
                 self.refrescar();
                 self.resultado(r, None);
             }
+            Aviso::Actualizacion(r, pedida) => {
+                self.e.act.buscando = false;
+                match r {
+                    Ok(Some(n)) => {
+                        self.e.act.nueva = Some(n);
+                        // La busqueda del principio no interrumpe si ya se esta con otra cosa.
+                        if !self.e.ocupado() && self.e.escucha.is_none() && self.e.escribe.is_none() { self.ver_actualizacion(); }
+                    }
+                    Ok(None) => {
+                        self.e.act.nueva = None;
+                        if pedida { self.avisar(frase!(ActUltima, actualizar::VERSION), true); }
+                    }
+                    Err(f) => if pedida { self.avisar(f, false); },
+                }
+            }
+            Aviso::Bajada(tanto, detalle) => (self.e.act.tanto, self.e.act.detalle) = (tanto, detalle),
+            Aviso::FinBajada(r) => {
+                self.e.act.bajando = None;
+                match r {
+                    Ok(exe) => {
+                        if self.e.sucio { let _ = self.e.ajustes.guardar(&self.r); }
+                        self.relanzar = Some(exe);
+                        unsafe { let _ = PostMessageW(Some(self.h), WM_CLOSE, WPARAM(0), LPARAM(0)); }
+                    }
+                    Err(f) => self.avisar(f, false),
+                }
+            }
         }
+    }
+
+    // --- Actualizaciones del launcher ---
+
+    fn buscar(&mut self, pedida: bool) {
+        if self.e.act.buscando { return; }
+        self.e.act.buscando = true;
+        let (c, i) = (self.canal(), IDIOMAS[self.e.idioma].0);
+        thread::spawn(move || c.mandar(Aviso::Actualizacion(actualizar::buscar(i), pedida)));
+    }
+
+    fn ver_actualizacion(&mut self) {
+        (self.e.menu, self.e.foco, self.e.sobre, self.pulsada, self.arrastra) = (None, None, None, None, None);
+        (self.e.act.abierta, self.e.act.scroll, self.e.aviso) = (true, 0.0, None);
+    }
+
+    fn actualizar(&mut self) {
+        let Some(n) = self.e.act.nueva.clone().filter(|_| !self.e.ocupado()) else { return };
+        // En la carpeta del proyecto no hay paquete que cambiar.
+        if self.r.desarrollo { return sistema::abrir(actualizar::PAGINA.as_ref()); }
+        let (c, r) = (self.canal(), self.r.clone());
+        (self.e.act.tanto, self.e.act.detalle, self.e.aviso) = (0.0, Some(String::new()), None);
+        self.e.act.bajando = Some(c.clone());
+        thread::spawn(move || { let fin = actualizar::actualizar(&r, &n, &c); c.mandar(Aviso::FinBajada(fin)); });
     }
 
     fn linea(&mut self, l: Linea) {
@@ -691,6 +766,11 @@ impl Ventana {
             Accion::VerJuego => self.ver(self.r.a(self.r.modulo)),
             Accion::VerPartidas => self.ver(self.r.a(self.r.usuario)),
             Accion::VerRegistro => self.ver(self.r.registro()),
+            // Se vuelve a preguntar siempre: puede haber salido otra desde entonces.
+            Accion::Actualizaciones => self.buscar(true),
+            Accion::ActualizarAhora => self.actualizar(),
+            Accion::ActualizarLuego => self.e.act.abierta = false,
+            Accion::ActualizarCancelar => if let Some(c) = &self.e.act.bajando { c.cancelar(); },
         }
         if self.e.ajustes != antes && !self.e.jugando { self.e.sucio = true; }
         self.cambiar();
@@ -751,6 +831,10 @@ impl Ventana {
     }
 
     fn rueda(&mut self, x: f32, y: f32, d: f32) {
+        if self.e.act.abierta {
+            self.e.act.scroll = (self.e.act.scroll - d).clamp(0.0, self.e.act.tope.get());
+            return self.cambiar();
+        }
         if self.e.menu.is_some() || self.e.pagina == Pagina::Inicio { return; }
         let (_, h) = self.tamano();
         // Sobre el registro se desplaza el registro.
@@ -783,6 +867,7 @@ impl Ventana {
             VK_TAB => self.e.foco = mover(self.e.foco, atras),
             VK_DOWN | VK_UP if self.e.menu.is_some() => self.e.foco = mover(self.e.foco, k == VK_UP),
             VK_RETURN | VK_SPACE => if let Some(f) = self.e.foco.filter(|f| activas.contains(f)) { self.hacer(f) },
+            VK_ESCAPE if self.e.act.abierta => if self.e.act.bajando.is_none() { self.e.act.abierta = false; self.e.foco = None; },
             VK_ESCAPE => { self.e.menu = None; self.e.foco = None; }
             VK_NEXT | VK_DOWN => self.rueda(-1.0, -1.0, if k == VK_NEXT { -400.0 } else { -60.0 }),
             VK_PRIOR | VK_UP => self.rueda(-1.0, -1.0, if k == VK_PRIOR { 400.0 } else { 60.0 }),

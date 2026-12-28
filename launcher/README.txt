@@ -11,16 +11,20 @@ WBFS format.
      DolRecomp and compiles it for your PC.
   4. Press PLAY.
 
-Requires 64-bit Windows 10 or 11, a Vulkan GPU and about 7 GB of free space. No Internet needed.
-Nothing else needs to be installed except your graphics driver. Extract the whole ZIP before opening it.
+Requires 64-bit Windows 10 or 11, a Vulkan GPU and about 7 GB of free space. The Internet is
+only used to look for updates. Nothing else needs to be installed except your graphics driver. Extract
+the whole ZIP before opening it.
 The programs are not digitally signed, so Windows does not know the publisher and may show a warning.
 Smart App Control (Windows 11), if it is on, may block the launcher or the compiled game.
 If your antivirus names a threat, do not turn it off: check that you got this ZIP from its author, and
 report the file as a possible false positive. Microsoft Defender: https://www.microsoft.com/wdsi/filesubmission
 Everything stays in this folder; to uninstall, delete it.
 
-To update: close the launcher and copy the new version over this folder, replacing files. If the game
-itself changed, the button says UPDATE & PLAY and rebuilds it. Your saves and settings are kept.
+To update: the launcher asks GitHub for a newer version when it opens, and whenever you press "Check for
+updates" in the side menu. If there is one, it shows what is new and installs it if you accept. It sends
+nothing about you or your PC. You can also close it and copy the new version over this folder, replacing
+files. If the game itself changed, the button says UPDATE & PLAY and rebuilds it. Your saves and settings
+are kept.
 This program used to be called ShatteredMemoriesLauncher.exe: if that file is still there, delete it, and
 create the desktop shortcut again if you used it (Advanced).
 
@@ -63,8 +67,9 @@ Este programa no trae nada del juego. Necesitas TU copia de la edición de Wii d
      DolRecomp y lo compila para tu PC.
   4. Pulsa JUGAR.
 
-Hace falta Windows 10 u 11 de 64 bits, una gráfica con Vulkan y unos 7 GB libres. No necesita Internet.
-No hay que instalar nada más que el controlador de la gráfica. Extrae el ZIP completo antes de abrirlo.
+Hace falta Windows 10 u 11 de 64 bits, una gráfica con Vulkan y unos 7 GB libres. Internet solo se
+usa para buscar actualizaciones. No hay que instalar nada más que el controlador de la gráfica. Extrae el
+ZIP completo antes de abrirlo.
 Los programas no llevan firma digital: Windows no conoce al autor y puede mostrar un aviso. El Control
 inteligente de aplicaciones (Windows 11), si está activado, puede bloquear el launcher o el juego compilado.
 Si tu antivirus nombra una amenaza, no lo desactives: comprueba que este ZIP viene de su autor y envía el
@@ -72,9 +77,11 @@ archivo como posible falso positivo. Microsoft Defender: https://www.microsoft.c
 
 Todo se queda en esta carpeta: para quitarlo, bórrala.
 
-Para actualizar: cierra el launcher y copia la versión nueva encima de esta carpeta, reemplazando los
-archivos. Si ha cambiado el propio juego, el botón dice ACTUALIZAR Y JUGAR y lo vuelve a construir. Tus
-partidas y ajustes se conservan.
+Para actualizar: el launcher pregunta a GitHub si hay una versión nueva al abrirse y cada vez que pulsas
+"Buscar actualizaciones" en el menú lateral. Si la hay, enseña las novedades y la instala si aceptas. No
+envía nada tuyo ni de tu PC. También puedes cerrarlo y copiar la versión nueva encima de esta carpeta,
+reemplazando los archivos. Si ha cambiado el propio juego, el botón dice ACTUALIZAR Y JUGAR y lo vuelve a
+construir. Tus partidas y ajustes se conservan.
 Este programa se llamaba antes ShatteredMemoriesLauncher.exe: si ese archivo sigue ahí, bórralo, y vuelve a
 crear el acceso directo del Escritorio si lo usabas (Avanzado).
 

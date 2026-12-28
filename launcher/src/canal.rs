@@ -28,6 +28,12 @@ pub enum Aviso {
     Salida(String),
     FinObra(Result<(), Frase>),
     FinJuego(Result<(), Frase>),
+    /// Lo que hay en GitHub, y si se busco con el boton.
+    Actualizacion(Result<Option<crate::actualizar::Nueva>, Frase>, bool),
+    /// Porcentaje de la actualizacion bajada y cuanto es. Sin lo segundo, se esta instalando.
+    Bajada(f32, Option<String>),
+    /// El launcher nuevo, listo para abrirse.
+    FinBajada(Result<std::path::PathBuf, Frase>),
 }
 
 #[derive(Clone)]

@@ -41,3 +41,21 @@ The release engine is also optimised with a PGO profile (`profiles/engine.pgd`) 
 Edits under `lib/` are saved by regenerating `patches/`, which `package.ps1` does through `export-diffs.sh`.
 
 Set `MODERNGEKKO_VIRTUAL_INPUT_ONLY=1` in automated runs so the game ignores the real mouse, keyboard and controllers.
+
+## Publishing a version
+
+The launcher offers a release to everyone with an older version, so:
+
+- Raise the version in `launcher/Cargo.toml`, `Cargo.lock`, `launcher/assets/launcher.manifest` and `launcher.rc` (then rebuild `launcher.res`) and `lib/ModernGekko/tools/moderngekko-run.rc`.
+- Tag it `vX.Y.Z` and attach the package as `SHSMRe_Wii.zip`.
+- The first list in the notes is what the launcher shows. Other languages go in comments, which GitHub hides:
+
+```markdown
+- What changed, in English.
+
+<!-- es
+- Lo que cambia, en español.
+-->
+```
+
+Languages: `es`, `en`, `pt`, `fr`, `de` and `ja`. Without its own list, a language shows the English one.
