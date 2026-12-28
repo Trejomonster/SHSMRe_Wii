@@ -1534,7 +1534,7 @@ index 0000000..eb2de0c
 +}  // namespace moderngekko
 diff --git a/src/runtime/options_pages.cpp b/src/runtime/options_pages.cpp
 new file mode 100644
-index 0000000..3163737
+index 0000000..44c56a5
 --- /dev/null
 +++ b/src/runtime/options_pages.cpp
 @@ -0,0 +1,1138 @@
@@ -1672,7 +1672,7 @@ index 0000000..3163737
 +constexpr Translated TEXTURE_FILTER = {u"Texture filtering", u"Filtro de texturas",
 +                                       u"Filtrage des textures"};
 +constexpr Translated ANTIALIASING = {u"Anti-aliasing", u"Suavizado de bordes", u"Anticrénelage"};
-+constexpr Translated HIDE_CURSOR_KEYBOARD = {u"Hide cursor (keyboard and mouse)",
++constexpr Translated HIDE_CURSOR_KEYBOARD = {u"Hide cursor (keyboard/mouse)",
 +                                             u"Ocultar cursor (teclado y ratón)",
 +                                             u"Masquer curseur (clavier/souris)"};
 +constexpr Translated HIDE_CURSOR_GAMEPAD = {u"Hide cursor (controller)", u"Ocultar cursor (mando)",

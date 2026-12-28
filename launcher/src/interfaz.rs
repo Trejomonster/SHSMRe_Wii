@@ -315,19 +315,27 @@ impl<'a> Ui<'a> {
 
     /// Fila con nombre, ayuda y, a la derecha, el control que pinte `control(derecha, centro)`.
     fn ajuste(&self, x: f32, y: f32, w: f32, nombre: &str, ayuda: &str, ultima: bool, ancho_control: f32, control: impl Fn(f32, f32) -> f32) -> f32 {
+        let l = letra(13.0, 600, c(0xf1f7fc, 1.0)).lineas();
         let wt = w - ancho_control - 16.0;
+        // Si el nombre no cabe al lado sin partir una palabra, el control baja a su propia linea.
+        let debajo = wt < 90.0 || nombre.split_whitespace().any(|p| self.ancho_de(p, &l) > wt);
+        let wt = if debajo { w } else { wt };
         let alto = |y: f32| {
-            let mut h = self.texto(nombre, x, y, wt, letra(13.0, 600, c(0xf1f7fc, 1.0)).lineas());
+            let mut h = self.texto(nombre, x, y, wt, l);
             if !ayuda.is_empty() {
                 h += 2.0 + self.texto(ayuda, x, y + h + 2.0, wt, letra(11.5, 400, SUAVE).lineas());
             }
             h
         };
         let ht = self.mide(|| alto(y));
-        let h = ht.max(self.mide(|| control(x + w, y))).max(34.0) + 22.0;
-        alto(y + (h - ht) / 2.0);
+        let hc = self.mide(|| control(x + w, y)).max(34.0);
+        let (h, yt, yc) = if debajo { (ht + 8.0 + hc + 22.0, 11.0, 11.0 + ht + 8.0 + hc / 2.0) } else {
+            let h = ht.max(hc) + 22.0;
+            (h, (h - ht) / 2.0, h / 2.0)
+        };
+        alto(y + yt);
         if self.ve() {
-            control(x + w, y + h / 2.0);
+            control(x + w, y + yc);
             if !ultima { self.p.linea(x, y + h - 0.5, x + w, y + h - 0.5, 1.0, c(0x8ac4e8, 0.08)); }
         }
         h
@@ -747,7 +755,7 @@ impl<'a> Ui<'a> {
     /// Fila con una lista desplegable.
     fn eleccion(&self, x: f32, y: f32, w: f32, nombre: T, ayuda: T, ultima: bool, valor: &str, m: Menu) -> f32 {
         // Los nombres de las salidas son largos, y esa pagina va a todo lo ancho.
-        let ws = if matches!(m, Menu::Salida | Menu::SalidaMando) { 400f32.min(w * 0.5) } else { 215f32.min(w * 0.55) };
+        let ws = if matches!(m, Menu::Salida | Menu::SalidaMando) { 400f32.min(w * 0.5) } else if w < 290.0 { w } else { 215f32.min(w * 0.55) };
         self.ajuste(x, y, w, self.t(nombre), self.t(ayuda), ultima, ws, |d, cy| { self.desplegable(rect(d - ws, cy - 17.0, ws, 34.0), valor, m); 34.0 })
     }
     fn resolucion_y(&self, x: f32, y: f32, w: f32) -> f32 { self.eleccion(x, y, w, T::Resolucion, T::ResolucionAyuda, false, &self.resolucion(self.e.ajustes.resolucion), Menu::Resolucion) }
@@ -837,11 +845,12 @@ impl<'a> Ui<'a> {
         self.tarjeta(x2, y, w2, alto, b);
         let y = y + alto + 22.0;
 
-        // Lo del equipo: cada caja al menos tan ancha como su texto, y el resto se reparte.
+        // Lo del equipo: cada caja al menos tan ancha como su texto, y el resto se reparte. Si no caben, de dos en dos.
         let (mw, mh, hz) = e.equipo.monitor;
         let datos = [(T::HwGpu, e.equipo.grafica.clone()), (T::HwCpu, e.equipo.procesador.clone()), (T::HwMonitor, format!("{mw} × {mh} · {hz} Hz")), (T::HwEjecutable, self.t(if !e.equipo.vulkan { T::HwSinVulkan } else if e.construido { T::HwListo } else { T::HwPendiente }).to_string())];
         let lv = letra(12.5, 700, BLANCO);
         let pide: Vec<f32> = datos.iter().map(|d| self.ancho_de(&d.1, &lv) + 29.0).collect();
+        let dos = pide.iter().sum::<f32>() > w - 36.0;
         let mut anchos = [0.0f32; 4];
         let (mut libre, mut quedan) = (w - 36.0, vec![0, 1, 2, 3]);
         while let Some(i) = quedan.iter().position(|&i| pide[i] > libre / quedan.len() as f32) {
@@ -850,8 +859,10 @@ impl<'a> Ui<'a> {
             libre -= anchos[k];
         }
         for &k in &quedan { anchos[k] = libre / quedan.len() as f32; }
-        let mut bx = x;
-        for (d, n) in datos.iter().zip(anchos) {
+        if dos { anchos = [(w - 12.0) / 2.0; 4]; }
+        let (mut bx, mut y) = (x, y);
+        for (i, (d, n)) in datos.iter().zip(anchos).enumerate() {
+            if dos && i == 2 { (bx, y) = (x, y + 71.0); }
             let r = rect(bx, y, n, 59.0);
             self.cristal(r, 10.0, TARJETA, BORDE);
             self.texto(&self.t(d.0).to_uppercase(), bx + 14.0, y + 12.0, n - 26.0, letra(10.5, 700, TENUE).espacio(1.0));
@@ -868,7 +879,7 @@ impl<'a> Ui<'a> {
         let lm = letra(11.0, 700, HIELO).lado(Lado::Derecha);
         let wm = if e.copia_buena() { self.ancho_de(marca, &lm) + 10.0 } else { 0.0 };
         if wm > 0.0 { self.texto(marca, x + w - wm, y + 2.0, wm, lm); }
-        let mut h = self.texto(self.t(T::CopiaTitulo), x, y, w - wm, letra(14.0, 700, BLANCO)) + 4.0;
+        let mut h = self.texto(self.t(T::CopiaTitulo), x, y, w - wm, letra(14.0, 700, BLANCO).lineas()) + 4.0;
         h += self.texto(self.t(T::CopiaTexto), x, y + h, w, letra(12.0, 400, SUAVE).lineas().interlinea(16.8)) + 14.0;
 
         let dentro = |y: f32| {
@@ -894,7 +905,7 @@ impl<'a> Ui<'a> {
                 let item = |i: usize, y: f32| {
                     let pr = &co.pruebas[i];
                     let xi = x + (i % 2) as f32 * (n + 8.0) + 37.0;
-                    let a = self.texto(&pr.nombre.texto(e.idioma), xi, y + 9.0, n - 47.0, letra(12.0, 700, BLANCO));
+                    let a = self.texto(&pr.nombre.texto(e.idioma), xi, y + 9.0, n - 47.0, letra(12.0, 700, BLANCO).lineas());
                     a + 1.0 + self.texto(&pr.detalle.texto(e.idioma), xi, y + 10.0 + a, n - 47.0, letra(11.0, 400, SUAVE).lineas()) + 18.0
                 };
                 for fila in (0..co.pruebas.len()).step_by(2) {
