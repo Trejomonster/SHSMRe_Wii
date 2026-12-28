@@ -3580,14 +3580,15 @@ index 0000000..e5fa5fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.cpp b/src/runtime/prompts.cpp
 new file mode 100644
-index 0000000..7737c2a
+index 0000000..7b3a76e
 --- /dev/null
 +++ b/src/runtime/prompts.cpp
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,293 @@
 +#include "prompts.hpp"
 +
 +#include <algorithm>
 +#include <array>
++#include <cmath>
 +#include <span>
 +#include <string>
 +#include <string_view>
@@ -3656,18 +3657,17 @@ index 0000000..7737c2a
 +// one. See game_patches.py.
 +constexpr u32 IN_WHEELCHAIR = 0x80002340;
 +constexpr u32 PUSH_WHEELS = 0x80002344;
-+constexpr unsigned int RIDING_FRAMES = 30;
++constexpr auto RIDING_TIME = std::chrono::milliseconds(500);
 +
 +constexpr u32 HELD_RIGHT = 4;
 +constexpr u32 HELD_BOTTOM = 2;
 +constexpr u32 ALIGN_RIGHT = 2;
 +
-+// Keys go down and up this many frames apart.
-+constexpr unsigned int PRESS_FRAMES = 7;
-+constexpr unsigned int SHAKE_FRAMES = 14;
++// In seconds, like the rest of these. Keys go down and up this far apart.
++constexpr float PRESS_TIME = 0.14f;
++constexpr float SHAKE_TIME = 0.24f;
 +// The mouse shows up, slides, waits and fades away.
-+constexpr float SLIDE_SHOW = 6, SLIDE_MOVE = 24, SLIDE_WAIT = 8, SLIDE_FADE = 8;
-+constexpr unsigned int SLIDE_FRAMES = 54;
++constexpr float SLIDE_SHOW = 0.1f, SLIDE_MOVE = 0.5f, SLIDE_WAIT = 0.15f, SLIDE_FADE = 0.15f, SLIDE_TIME = 1.05f;
 +constexpr float SLIDE_HEIGHT = 56;
 +
 +// 0 if it isn't on the screen.
@@ -3761,8 +3761,9 @@ index 0000000..7737c2a
 +
 +void Prompts::Update(u32 hud, u32 shift)
 +{
-+  ++m_frames;
-+  const bool pressed = m_frames / PRESS_FRAMES % 2 != 0;
++  const Clock::time_point now = Clock::now();
++  const double time = std::chrono::duration<double>(now - m_start).count();
++  const bool pressed = std::fmod(time, 2 * PRESS_TIME) >= PRESS_TIME;
 +  const std::u16string start = u"\1\1";
 +  std::u16string climb = start + Icon(0, pressed);
 +  if (Unified::GetActiveStyle() == Unified::Style::Keyboard)
@@ -3813,7 +3814,7 @@ index 0000000..7737c2a
 +        Copy(SHAKE_MODELS[i] + shift, shakes[i], door, {20, 25, 74, 99});
 +      // They have it once the drawings are loaded.
 +      Set(shakes[i] + IMAGE_TEXTURE, Read(SHAKE_MODELS[i] + shift + IMAGE_TEXTURE));
-+      Set(shakes[i] + PIECE_SHOWN, m_frames / SHAKE_FRAMES % 2 == i);
++      Set(shakes[i] + PIECE_SHOWN, (std::fmod(time, 2 * SHAKE_TIME) >= SHAKE_TIME) == (i == 1));
 +    }
 +    put(DOOR_PAGE, door, shakes, NOTHINGS + 3 * NOTHINGS_SIZE);
 +  }
@@ -3827,10 +3828,10 @@ index 0000000..7737c2a
 +    std::array<float, 2> alphas;
 +    if (Unified::GetActiveStyle() == Unified::Style::Keyboard)
 +    {
-+      const float frame = float(m_frames % SLIDE_FRAMES);
-+      const float moved = std::clamp((frame - SLIDE_SHOW) / SLIDE_MOVE, 0.f, 1.f);
-+      const float gone = (frame - SLIDE_SHOW - SLIDE_MOVE - SLIDE_WAIT) / SLIDE_FADE;
-+      const float alpha = std::clamp(std::min(frame / SLIDE_SHOW, 1 - gone), 0.f, 1.f);
++      const float passed = float(std::fmod(time, SLIDE_TIME));
++      const float moved = std::clamp((passed - SLIDE_SHOW) / SLIDE_MOVE, 0.f, 1.f);
++      const float gone = (passed - SLIDE_SHOW - SLIDE_MOVE - SLIDE_WAIT) / SLIDE_FADE;
++      const float alpha = std::clamp(std::min(passed / SLIDE_SHOW, 1 - gone), 0.f, 1.f);
 +      places = {Place{95, SLIDE_HEIGHT * moved * moved * (3 - 2 * moved), 90, 90}, Place{0, 8, 130, 130}};
 +      alphas = {alpha, alpha * (0.4f + 0.6f * moved)};
 +    }
@@ -3856,18 +3857,15 @@ index 0000000..7737c2a
 +  if (Read(IN_WHEELCHAIR))
 +  {
 +    Write(IN_WHEELCHAIR, 0);
-+    m_riding = RIDING_FRAMES;
++    m_riding_end = now + RIDING_TIME;
 +  }
-+  else if (m_riding)
-+  {
-+    --m_riding;
-+  }
-+  if (Unified::TakePush() && m_riding)
++  const bool riding = now < m_riding_end;
++  if (Unified::TakePush() && riding)
 +    Set(PUSH_WHEELS, 1);
 +
 +  const bool climbing = Read(PLAYER_CLIMBING) >> 24 != 0;
 +  const auto side = [&](u32 container) { return Read(container + shift + PIECE_SHOWN) != 0; };
-+  Unified::SetPrompt(m_riding                             ? Unified::Prompt::Wheelchair :
++  Unified::SetPrompt(riding                               ? Unified::Prompt::Wheelchair :
 +                     climbing                             ? Unified::Prompt::Climb :
 +                     FindShown(hud, DOOR_PAGE)            ? Unified::Prompt::Door :
 +                     !FindShown(hud, SHELF_PAGE)          ? Unified::Prompt::None :
@@ -3881,12 +3879,13 @@ index 0000000..7737c2a
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.hpp b/src/runtime/prompts.hpp
 new file mode 100644
-index 0000000..06f5b0c
+index 0000000..aaa1c1b
 --- /dev/null
 +++ b/src/runtime/prompts.hpp
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,26 @@
 +#pragma once
 +
++#include <chrono>
 +#include <cstdint>
 +
 +namespace moderngekko {
@@ -3903,9 +3902,11 @@ index 0000000..06f5b0c
 +  static constexpr char16_t FIRST_ICON = 25;
 +
 +private:
-+  unsigned int m_frames = 0;
-+  // How many more frames the player is taken to be in the wheelchair.
-+  unsigned int m_riding = 0;
++  using Clock = std::chrono::steady_clock;
++  // The drawings move with the time since then, because there can be any number of frames in a second.
++  Clock::time_point m_start = Clock::now();
++  // Until when the player is taken to be in the wheelchair.
++  Clock::time_point m_riding_end{};
 +};
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
