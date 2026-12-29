@@ -20,8 +20,10 @@ use windows::{
     Data::Json::{JsonArray, JsonObject},
 };
 
-// Las dos variables son solo para las pruebas: se fijan al compilar, y sin ellas no hay forma de cambiarlo.
-pub const VERSION: &str = match option_env!("SHSMRE_TEST_VERSION") { Some(v) => v, None => env!("CARGO_PKG_VERSION") };
+/// Va aparte de la de Cargo.toml, que no admite la cuarta cifra: la de los arreglos pequeños, como en 0.9.3.1.
+const PUBLICADA: &str = "0.9.3";
+// Las variables son solo para las pruebas: se fijan al compilar, y sin ellas no hay forma de cambiarlo.
+pub const VERSION: &str = match option_env!("SHSMRE_TEST_VERSION") { Some(v) => v, None => PUBLICADA };
 const LISTA: &str = match option_env!("SHSMRE_TEST_RELEASES") { Some(u) => u, None => "https://api.github.com/repos/Trejomonster/SHSMRe_Wii/releases?per_page=30" };
 const DESCARGAS: &str = match option_env!("SHSMRE_TEST_DOWNLOADS") { Some(u) => u, None => "https://github.com/Trejomonster/SHSMRe_Wii/releases/download/" };
 const PROTOCOLO: &str = if option_env!("SHSMRE_TEST_RELEASES").is_some() { "=http,https" } else { "=https" };
@@ -37,7 +39,7 @@ const HECHO: &str = "done";
 /// Lo de quien juega. Una version nueva no puede traer nada con estos nombres.
 const INTOCABLE: [&str; 8] = ["game", "module", "user", "build", "launcher.ini", "game.log", "recompdata", OBRA];
 
-type Numero = [u32; 3];
+type Numero = [u32; 4];
 
 /// Una version publicada y lo que cambia en ella.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,9 +55,12 @@ pub fn disponible(r: &Rutas) -> bool { r.datos.is_empty() && std::env::var_os("R
 
 fn numero(s: &str) -> Option<Numero> {
     let mut l = s.trim().trim_start_matches('v').split('.').map(|x| x.parse().ok());
-    let n = [l.next()??, l.next()??, l.next().unwrap_or(Some(0))?];
+    let n = [l.next()??, l.next()??, l.next().unwrap_or(Some(0))?, l.next().unwrap_or(Some(0))?];
     l.next().is_none().then_some(n)
 }
+
+/// La cuarta cifra solo se escribe si la hay.
+fn nombre(n: Numero) -> String { n[..if n[3] > 0 { 4 } else { 3 }].iter().map(u32::to_string).collect::<Vec<_>>().join(".") }
 
 fn sistema(programa: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join(programa)
@@ -93,7 +98,7 @@ fn elegir(json: &str, actual: &str, idioma: &str) -> Win<Option<Nueva>> {
         }
     }
     l.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let versiones = l.iter().map(|x| Version { nombre: x.0.map(|n| n.to_string()).join("."), cambios: cambios(&x.1, idioma) }).collect();
+    let versiones = l.iter().map(|x| Version { nombre: nombre(x.0), cambios: cambios(&x.1, idioma) }).collect();
     Ok(l.into_iter().next().map(|(_, _, url, sha256, bytes)| Nueva { versiones, url, sha256, bytes }))
 }
 
@@ -252,6 +257,17 @@ mod pruebas {
         assert!(n.url.ends_with("v0.10.0/SHSMRe_Wii.zip") && n.bytes == 10);
         assert!(elegir(&j, "0.10.0", "es").unwrap().is_none());
         assert!(elegir("{\"message\":\"rate limit\"}", "0.9.1", "es").is_err());
+    }
+
+    #[test]
+    fn cuatro_cifras() {
+        assert!(PUBLICADA == env!("CARGO_PKG_VERSION") || PUBLICADA.starts_with(concat!(env!("CARGO_PKG_VERSION"), ".")));
+        let j = format!("[{},{},{},{}]", version("v0.9.3", "- tres", ""), version("v0.9.3.1", "- uno", ""), version("v0.9.3.10", "- diez", ""), version("v0.9.3.1.1", "- no", ""));
+        let hay = |actual| elegir(&j, actual, "es").unwrap().map_or(vec![], |n| n.versiones.into_iter().map(|v| v.nombre).collect());
+        assert_eq!(hay("0.9.2"), ["0.9.3.10", "0.9.3.1", "0.9.3"]);
+        assert_eq!(hay("0.9.3"), ["0.9.3.10", "0.9.3.1"]);
+        assert_eq!(hay("0.9.3.1"), ["0.9.3.10"]);
+        assert!(hay("0.9.3.10").is_empty() && hay("0.9.4").is_empty());
     }
 
     #[test]

@@ -194,7 +194,7 @@ impl Ajustes {
     /// Como viene de fabrica, con la forma del monitor principal.
     pub fn nuevos(l: &[Monitor]) -> Self {
         let forma = pantalla::forma_auto(pantalla::elegido(l, ""));
-        Ajustes { monitor: String::new(), forma, resolucion: None, escala: 100, fps: 60, fov: 0, estatica: 100, completa: false, vsync: false, filtro: true, suavizado: false, barras: false, ocultar_raton: false, ocultar_mando: true, salida: Eleccion::default(), salida_mando: Eleccion::default(), volumen: 100, volumen_mando: 100, ganancia_mando: 0, nieve: true, consola: false, intros: [true; 3], teclas: Teclas::default() }
+        Ajustes { monitor: String::new(), forma, resolucion: None, escala: 100, fps: 60, fov: 0, estatica: 100, completa: false, vsync: false, filtro: true, suavizado: false, barras: true, ocultar_raton: false, ocultar_mando: true, salida: Eleccion::default(), salida_mando: Eleccion::default(), volumen: 100, volumen_mando: 100, ganancia_mando: 0, nieve: true, consola: false, intros: [true; 3], teclas: Teclas::default() }
     }
 
     pub fn barra(&self, b: Barra) -> i32 { match b { Barra::Escala => self.escala, Barra::Fps => self.fps, Barra::Fov => self.fov, Barra::Estatica => self.estatica, Barra::Volumen => self.volumen, Barra::VolumenMando => self.volumen_mando, Barra::GananciaMando => self.ganancia_mando } }
@@ -370,11 +370,11 @@ mod pruebas {
         a.poner_monitor(&l, 1);
         assert_eq!((a.imagen(&l), a.forma), ((3440, 1440), 2));
         a.resolucion = Some((2560, 1080));
-        assert_eq!((a.barras, a.ocultar_raton, a.ocultar_mando), (false, false, true));
-        (a.escala, a.fov, a.estatica, a.completa, a.barras, a.ocultar_raton, a.ocultar_mando) = (200, -7, 35, true, true, true, false);
+        assert_eq!((a.barras, a.ocultar_raton, a.ocultar_mando), (true, false, true));
+        (a.escala, a.fov, a.estatica, a.completa, a.barras, a.ocultar_raton, a.ocultar_mando) = (200, -7, 35, true, false, true, false);
         assert_eq!(a.dibujo(&l), (5120, 2160));
         let t = a.a_texto("[Video]\nlanguage=es\n", &l);
-        for x in ["resolution=2560x1080", "aspect=21:9", "monitor=m3440", "render_scale=200", "fov=-7", "static=35", "black_bars=true", "hide_cursor_keyboard=true", "hide_cursor_gamepad=false", "fullscreen=true", "language=es"] { assert!(t.lines().any(|y| y == x), "{x} en {t}"); }
+        for x in ["resolution=2560x1080", "aspect=21:9", "monitor=m3440", "render_scale=200", "fov=-7", "static=35", "black_bars=false", "hide_cursor_keyboard=true", "hide_cursor_gamepad=false", "fullscreen=true", "language=es"] { assert!(t.lines().any(|y| y == x), "{x} en {t}"); }
         assert!(leido(&t, "", &l) == a);
         // Una resolucion que la forma nueva no tiene vuelve a la automatica.
         a.poner_forma(&l, 0);

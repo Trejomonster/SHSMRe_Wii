@@ -88,7 +88,7 @@ index aeafd0e..9142805 100644
  std::optional<std::string> HashDirectorySha256(const std::filesystem::path& root);
  }  // namespace moderngekko
 diff --git a/include/moderngekko/runtime.hpp b/include/moderngekko/runtime.hpp
-index 0adc855..b85fa2c 100644
+index 0adc855..5addfa3 100644
 --- a/include/moderngekko/runtime.hpp
 +++ b/include/moderngekko/runtime.hpp
 @@ -32,6 +32,24 @@ struct GraphicsSettings
@@ -107,7 +107,7 @@ index 0adc855..b85fa2c 100644
 +  // How much of the noise that the game puts over the picture is kept, as a percentage.
 +  int noise = 100;
 +  // The black bars above and below the cutscenes.
-+  bool black_bars = false;
++  bool black_bars = true;
 +  // The circle where the flashlight points and the eye of what is seen in first person.
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
@@ -1080,7 +1080,7 @@ index 0000000..0ef59fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/game_settings.hpp b/src/runtime/game_settings.hpp
 new file mode 100644
-index 0000000..f54bf97
+index 0000000..4dc33ae
 --- /dev/null
 +++ b/src/runtime/game_settings.hpp
 @@ -0,0 +1,81 @@
@@ -1115,7 +1115,7 @@ index 0000000..f54bf97
 +  int fps_limit = 60;
 +  int field_of_view = 0;
 +  int noise = 100;
-+  bool black_bars = false;
++  bool black_bars = true;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
 +  bool fullscreen = false;
@@ -3950,7 +3950,7 @@ index 0000000..59db4fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..0a3734a
+index 0000000..e7b1f64
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
 @@ -0,0 +1,1296 @@
@@ -4988,7 +4988,7 @@ index 0000000..0a3734a
 +  float player_view = 1;
 +  // Out of 256.
 +  u32 removed_noise = 0;
-+  bool black_bars = false;
++  bool black_bars = true;
 +  float shortest_frame = 1.f / 60;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
@@ -5557,7 +5557,7 @@ index 03740d4..3e42b3e 100644
    for (std::size_t i = 0; i < config.controllers.size() && i < 4; ++i) {
      if (config.controllers[i].find_first_of("\r\n") != std::string::npos) {
 diff --git a/tools/frontend_config.hpp b/tools/frontend_config.hpp
-index 3b18d05..b0f48a7 100644
+index 3b18d05..7c7765e 100644
 --- a/tools/frontend_config.hpp
 +++ b/tools/frontend_config.hpp
 @@ -26,6 +26,22 @@ struct ConfigResult {
@@ -5572,7 +5572,7 @@ index 3b18d05..b0f48a7 100644
 +  int fps_limit = 60;
 +  int fov = 0;
 +  int noise = 100;
-+  bool black_bars = false;
++  bool black_bars = true;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
 +  std::string monitor;
@@ -7316,15 +7316,15 @@ HcmV?d00001
 
 diff --git a/tools/moderngekko-run.rc b/tools/moderngekko-run.rc
 new file mode 100644
-index 0000000..5a604d2
+index 0000000..b21c76b
 --- /dev/null
 +++ b/tools/moderngekko-run.rc
 @@ -0,0 +1,27 @@
 +// 101 is the window icon that DolphinNoGUI loads.
 +101 ICON "moderngekko-run.ico"
 +1 VERSIONINFO
-+FILEVERSION 0,9,2,0
-+PRODUCTVERSION 0,9,2,0
++FILEVERSION 0,9,3,0
++PRODUCTVERSION 0,9,3,0
 +FILEOS 0x40004
 +FILETYPE 1
 +BEGIN
@@ -7334,12 +7334,12 @@ index 0000000..5a604d2
 +    BEGIN
 +      VALUE "CompanyName", "SHSM-Wii (unofficial fan project)"
 +      VALUE "FileDescription", "Shattered Memories PC Recomp - game runtime"
-+      VALUE "FileVersion", "0.9.2"
++      VALUE "FileVersion", "0.9.3"
 +      VALUE "InternalName", "moderngekko-run"
 +      VALUE "LegalCopyright", "Free software under the GNU GPL v3. Based on ModernGekko and Dolphin Emulator."
 +      VALUE "OriginalFilename", "moderngekko-run.exe"
 +      VALUE "ProductName", "Shattered Memories PC Recomp"
-+      VALUE "ProductVersion", "0.9.2"
++      VALUE "ProductVersion", "0.9.3"
 +    END
 +  END
 +  BLOCK "VarFileInfo"

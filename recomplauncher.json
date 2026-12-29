@@ -113,7 +113,7 @@
         { "label": "Off", "set": { "Video/black_bars": "false" } },
         { "label": "On", "set": { "Video/black_bars": "true" } }
       ],
-      "defaults": { "Video/black_bars": "false" }
+      "defaults": { "Video/black_bars": "true" }
     },
     {
       "id": "language", "label": "Language", "group": "Game",

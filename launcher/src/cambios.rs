@@ -506,6 +506,16 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
                 mem_write32(ctx, ctx->gpr[30] + 60, dolrecomp_f32_to_bits(469 + 469 / forma));
             }
         }"#),
+    (0x8020278C, "lfs     f1, 4(r31)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        {
+            const f64 minimo = dolrecomp_f32_from_bits(mem_read32(ctx, 0x8052EA54u));
+            f64 debe = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002360u));
+            if (!(debe >= 0 && debe <= 0.1)) debe = 0;
+            const f64 queda = value - debe;
+            value = queda > minimo ? queda : minimo;
+            debe = value - queda;
+            mem_write32(ctx, 0x80002360u, dolrecomp_f32_to_bits(debe < 0.1 ? debe : 0.1));
+        }"#),
     (0x801E7998, "lwz     r0, 0(r3)", r#"ctx->gpr[0] = mem_read32(ctx, ea);"#, r#"ctx->gpr[0] = mem_read32(ctx, ea);
         if (mem_read32(ctx, 0x8000233Cu)) {
             const u32 queda = 256 - mem_read32(ctx, 0x8000233Cu);

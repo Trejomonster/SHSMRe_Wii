@@ -46,8 +46,8 @@ Set `MODERNGEKKO_VIRTUAL_INPUT_ONLY=1` in automated runs so the game ignores the
 
 The launcher offers a release to everyone with an older version, so:
 
-- Raise the version in `launcher/Cargo.toml`, `Cargo.lock`, `launcher/assets/launcher.manifest` and `launcher.rc` (then rebuild `launcher.res`) and `lib/ModernGekko/tools/moderngekko-run.rc`.
-- Tag it `vX.Y.Z` and attach the package as `SHSMRe_Wii.zip`.
+- Raise the version in `PUBLICADA` (`launcher/src/actualizar.rs`), `launcher/Cargo.toml`, `Cargo.lock`, `launcher/assets/launcher.manifest` and `launcher.rc` (then rebuild `launcher.res`) and `lib/ModernGekko/tools/moderngekko-run.rc`.
+- Tag it `vX.Y.Z`, or `vX.Y.Z.N` for small fixes (`Cargo.toml` and `Cargo.lock` stay at `X.Y.Z`; launchers up to 0.9.2 only see three numbers), and attach the package as `SHSMRe_Wii.zip`.
 - The first list in the notes is what the launcher shows. Other languages go in comments, which GitHub hides:
 
 ```markdown

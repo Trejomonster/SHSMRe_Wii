@@ -494,6 +494,19 @@ CAMBIOS = [
     # La pausa oscurece la escena con una imagen de 938 x 532, la unica de ese tamano. Que llegue a los lados.
     (0x8010CF04, 'lfs     f0, 44(r30)', LEE, LEE + CAPA),
     (0x8010CF54, 'lfs     f0, 44(r30)', LEE, LEE + CAPA),
+    # El paso de cada fotograma (802023DC) no baja de un minimo (SHORTEST_FRAME en shattered_memories.cpp). Los cortos se
+    # alargan, y sin descontarlo despues las cinematicas iban hasta un 9 % mas deprisa que sus voces y las cortaban. En 0x80002360
+    # queda lo que se ha dado de mas, y se quita de los siguientes.
+    (0x8020278C, 'lfs     f1, 4(r31)', LEE, LEE + """
+        {
+            const f64 minimo = dolrecomp_f32_from_bits(mem_read32(ctx, 0x8052EA54u));
+            f64 debe = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002360u));
+            if (!(debe >= 0 && debe <= 0.1)) debe = 0;
+            const f64 queda = value - debe;
+            value = queda > minimo ? queda : minimo;
+            debe = value - queda;
+            mem_write32(ctx, 0x80002360u, dolrecomp_f32_to_bits(debe < 0.1 ? debe : 0.1));
+        }"""),
     # Y en 0x8000233C, cuanta estatica se quita, de 0 a 256, de la opacidad que pide el juego.
     (0x801E7998, 'lwz     r0, 0(r3)', 'ctx->gpr[0] = mem_read32(ctx, ea);', """ctx->gpr[0] = mem_read32(ctx, ea);
         if (mem_read32(ctx, 0x8000233Cu)) {

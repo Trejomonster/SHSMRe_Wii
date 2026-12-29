@@ -41,7 +41,7 @@ Everything is under `user\`. The launcher and the in-game tabs write the same fi
 | `fps_limit` | `60`–`240` | |
 | `fov` | `-40`–`60` | Degrees added to the original |
 | `static` | `0`–`100` | Percent of the original grain |
-| `black_bars` | `true` `false` | The bars above and below the cutscenes. Off by default |
+| `black_bars` | `true` `false` | The bars above and below the cutscenes, as in the original. On by default |
 | `monitor`, `fullscreen` | | |
 | `language` | `en` `es` `fr` | |
 | `hide_cursor_keyboard`, `hide_cursor_gamepad` | `true` `false` | The aiming circle |
