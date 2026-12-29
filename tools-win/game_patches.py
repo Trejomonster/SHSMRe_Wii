@@ -357,11 +357,11 @@ CAMBIOS = [
     (0x802ED3EC, 'stwu     r1, -80(r1)', 'u32 ea = ctx->gpr[1] + (u32)(s32)(-80);',
      'if (ppc_native_skin(ctx, 4u)) { ctx->pc = ctx->lr & ~3u; return; } u32 ea = ctx->gpr[1] + (u32)(s32)(-80);'),
     # La silla de ruedas mira aqui con que fuerza se ha empujado cada rueda. Se avisa de que se va en ella
-    # (0x80002340) y, si se ha pulsado el boton o movido el raton (0x80002344), se empujan las dos (prompts.cpp).
+    # (0x80002440) y, si se ha pulsado el boton o movido el raton (0x80002444), se empujan las dos (prompts.cpp).
     (0x80158EE8, 'lfs     f7, 96(r3)', 'u32 ea = ctx->gpr[3] + (u32)(s32)(96);',
-     """mem_write32(ctx, 0x80002340u, 1);
-        if (mem_read32(ctx, 0x80002344u)) {
-            mem_write32(ctx, 0x80002344u, 0);
+     """mem_write32(ctx, 0x80002440u, 1);
+        if (mem_read32(ctx, 0x80002444u)) {
+            mem_write32(ctx, 0x80002444u, 0);
             mem_write32(ctx, ctx->gpr[3] + 92, 0x3F800000u);
             mem_write32(ctx, ctx->gpr[3] + 96, 0x3F800000u);
         }
@@ -569,6 +569,37 @@ CAMBIOS = [
         }
 #undef CAMARA
         mem_write32(ctx, ea, dolrecomp_f32_to_bits(ctx->ps[0].fpr));"""),
+    # Lo que se lleva en la mano (los botes de pastillas, latas) recorre en cada cuadro el 90 % de lo que
+    # le falta hasta el puntero, y a mas de 12 m/s se suelta. A 240 cuadros eso era cuatro veces mas
+    # rapido que a 60: vibraba, salia disparado o se caia. Ahora recorre lo mismo en el mismo tiempo, y
+    # aguanta los mismos tirones: el puntero es la media de los tres ultimos cuadros, asi que con mas
+    # cuadros llega antes y lo deja mas atras. El empujon al soltarlo, tambien como a 60.
+    (0x8016B584, 'lfs     f11, -23556(r2)', 'f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));',
+     """f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (ctx->ps[31].fpr < 1.0 / 60) {
+            const f64 falta = pow(0.1, 60 * ctx->ps[31].fpr);
+            const f64 ritmo = (1 - falta) / 0.9 / (60 * ctx->ps[31].fpr);
+            const f64 distancia = (1 + falta + falta * falta) / 1.11;
+            value *= ritmo * ritmo * distancia * distancia;
+        }"""),
+    (0x8016B5AC, 'ps_merge00  f2, f31, f31', 'ctx->ps[2].ps1 = ps1;',
+     'ctx->ps[2].ps1 = ps1;'
+     ' if (ps0 < 1.0 / 60) ctx->ps[2].fpr = ctx->ps[2].ps1 = 0.9 * ps0 / (1 - pow(0.1, 60 * ps0));'),
+    (0x8016C29C, 'ps_merge00  f2, f5, f5', 'ctx->ps[2].ps1 = ps1;',
+     'ctx->ps[2].ps1 = ps1; if (ps0 < 1.0 / 60) ctx->ps[2].fpr = ctx->ps[2].ps1 = 1.0 / 60;'),
+    # Para girar lo que se lleva en la mano corrige en un cuadro un eje y en el siguiente otro. Si no caben
+    # los dos (un bote apoyado en otro) iba y venia en cada cuadro, y se veia temblar. Se da la media de
+    # los dos ultimos: gira lo mismo, sin el vaiven. Lo del cuadro anterior se guarda en 0x80002450.
+    (0x8016BB9C, 'lfs     f11, -23544(r2)', 'f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));',
+     """f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        for (u32 k = 4; k < 16; k += 4) {
+            const u32 giro = ctx->gpr[3] + 12 + k, ultimo = 0x80002450u + k;
+            const f64 ahora = dolrecomp_f32_from_bits(mem_read32(ctx, giro));
+            const f64 antes = mem_read32(ctx, 0x80002450u) == ctx->gpr[29] ? dolrecomp_f32_from_bits(mem_read32(ctx, ultimo)) : ahora;
+            mem_write32(ctx, ultimo, dolrecomp_f32_to_bits(ahora));
+            mem_write32(ctx, giro, dolrecomp_f32_to_bits((ahora + antes) / 2));
+        }
+        mem_write32(ctx, 0x80002450u, ctx->gpr[29]);"""),
 ]
 pendientes = {a[0]: a for a in AJUSTES + CAMBIOS}
 for f in glob.glob(sys.argv[1] + '/chunks/*.c'):

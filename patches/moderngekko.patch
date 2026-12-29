@@ -3597,7 +3597,7 @@ index 0000000..e5fa5fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.cpp b/src/runtime/prompts.cpp
 new file mode 100644
-index 0000000..99078e9
+index 0000000..019f89f
 --- /dev/null
 +++ b/src/runtime/prompts.cpp
 @@ -0,0 +1,293 @@
@@ -3672,8 +3672,8 @@ index 0000000..99078e9
 +
 +// The game sets the first one in every frame that the wheelchair can be pushed, and takes the push from the second
 +// one. See game_patches.py.
-+constexpr u32 IN_WHEELCHAIR = 0x80002340;
-+constexpr u32 PUSH_WHEELS = 0x80002344;
++constexpr u32 IN_WHEELCHAIR = 0x80002440;
++constexpr u32 PUSH_WHEELS = 0x80002444;
 +constexpr auto RIDING_TIME = std::chrono::milliseconds(500);
 +
 +constexpr u32 HELD_RIGHT = 4;
@@ -3928,10 +3928,10 @@ index 0000000..aaa1c1b
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..22298d6
+index 0000000..7068a62
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1300 @@
+@@ -0,0 +1,1301 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -4115,6 +4115,9 @@ index 0000000..22298d6
 +    if (front_end != FRONT_END_NEW_GAME_VIDEO)
 +      return Screen::Menu;
 +  }
++  // Some scenes leave the page of the computers there.
++  if (cursor == CURSOR_LOOK)
++    return Screen::Look;
 +  if (IsComputer(hud))
 +    return Screen::Computer;
 +  if (cursor == CURSOR_MENU)
@@ -4123,8 +4126,6 @@ index 0000000..22298d6
 +    return Screen::Object;
 +  if (cursor == CURSOR_NONE && GetHolders())
 +    return Screen::Struggle;
-+  if (cursor == CURSOR_LOOK)
-+    return Screen::Look;
 +  if (IsHand(cursor) || hand_busy)
 +    return Screen::Hand;
 +  return Screen::Gameplay;
