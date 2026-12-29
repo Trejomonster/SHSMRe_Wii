@@ -18,7 +18,8 @@ AJUSTES = [
 # deja en 0x80002300 si la palanca manda, cuanto se empuja a los lados y cuanto arriba o abajo; aqui se
 # guardan detras lo rapido que se gira y la altura de la vista (StickView en shattered_memories.cpp).
 # La opacidad de una pieza de la estatica, quitandole lo que diga 0x8000233C (de 0 a 256).
-ATENUADA = ' {0} = ({0} * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;'
+# Lo que se ve no puede llegar a 0: el juego cuenta antes los vértices que no son 0 y la GPU espera justo esos.
+ATENUADA = ' if ((s32){0} > 0) {{ {0} = ({0} * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8; if (!{0}) {0} = 1; }}'
 LEE = 'f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));'
 PALANCA = """
 #define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
