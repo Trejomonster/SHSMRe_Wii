@@ -936,12 +936,12 @@ textos! {
         "In Menüs: Pfeile zum Auswählen, Enter zum Bestätigen, Esc für Zurück und Entf zum Löschen.",
         "メニュー: 矢印で選択、Enter で決定、Esc で戻る、Delete で消去。";
     EscTexto:
-        "Durante una escena o un video, Esc los omite.",
-        "During a cutscene or a video, Esc skips it.",
-        "Durante uma cena ou um vídeo, Esc pula.",
-        "Pendant une scène ou une vidéo, Échap la passe.",
-        "In einer Szene oder einem Video überspringt Esc sie.",
-        "シーンや動画の再生中は Esc でスキップできます。";
+        "Durante una escena, la tecla de Pausa abre el menú, y desde ahí puedes omitirla. Los videos se omiten con Esc.",
+        "During a cutscene, the Pause key opens the menu, where you can skip it. Videos are skipped with Esc.",
+        "Durante uma cena, a tecla de Pausa abre o menu, onde você pode pulá-la. Os vídeos são pulados com Esc.",
+        "Pendant une scène, la touche Pause ouvre le menu, d'où vous pouvez la passer. Les vidéos se passent avec Échap.",
+        "In einer Szene öffnet die Pausetaste das Menü, in dem du sie überspringen kannst. Videos überspringt Esc.",
+        "シーン中はポーズキーでメニューを開き、そこからスキップできます。動画は Esc でスキップします。";
     ClicTexto:
         "El clic izquierdo también acciona. El ratón mira y, al moverlo de un lado a otro, te sacude a los enemigos.",
         "Left click also performs actions. The mouse looks around and, moved from side to side, throws off enemies.",

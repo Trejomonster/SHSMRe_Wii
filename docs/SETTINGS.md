@@ -16,7 +16,7 @@
 | Phone | `Tab` | B | Circle |
 | Dial / GPS / Camera | `↑` / `←` / `→` | D-pad | D-pad |
 | Throw off enemies | Move the mouse | Right stick | Right stick |
-| Skip cutscene | `Esc` | View | Create |
+| Skip cutscene | `Esc`, then **Skip scene** | View | Create |
 | Pause | `Esc` | Menu | Options |
 
 Keys can be changed in the launcher or in **Pause › Options › Controls**. Profile names and passwords are typed with the keyboard.

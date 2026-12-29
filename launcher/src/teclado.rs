@@ -318,18 +318,16 @@ fn botones(p: &Pintor, k: &Teclas, idioma: usize, accion: &str, volver: &str) {
 
 /// Filas de la pagina que no son una funcion de la lista.
 const RATON_MIRA: usize = 100;
-const ESCENA: usize = 101;
 
 /// La pagina Pausa > Controles, de 570x290.
 fn lamina(p: &Pintor, k: &Teclas, idioma: usize) {
     let caja = |x: f32, y: f32, w: f32, h: f32| rect(x - w / 2.0, y - h / 2.0, w, h);
     let izq = [(ADELANTE, "Move"), (CORRER, "Run"), (LENTO, "Walk Slowly"), (BENGALA, "Flare"), (MARCAR, "Dial"), (GPS, "GPS"), (CAMARA, "Camera")];
-    // Esc omite las escenas sea cual sea la tecla de Pausa.
-    let der = [(RATON_MIRA, "Look / Throw Off"), (ACCIONAR, "Action"), (ZOOM, "Zoom"), (VOLTEAR, "Glance Back"), (TELEFONO, "Cell Phone"), (LINTERNA, "Flashlight"), (PAUSA, "Pause"), (ESCENA, "Skip Cutscene")];
+    let der = [(RATON_MIRA, "Look / Throw Off"), (ACCIONAR, "Action"), (ZOOM, "Zoom"), (VOLTEAR, "Glance Back"), (TELEFONO, "Cell Phone"), (LINTERNA, "Flashlight"), (PAUSA, "Pause")];
     for (x, columna) in [(95.0, &izq[..]), (365.0, &der[..])] {
         for (i, &(f, rotulo)) in columna.iter().enumerate() {
             let y = 24.0 + i as f32 * 34.0;
-            let tecla = if f == ESCENA { "ESCAPE" } else { k.0.get(f).copied().unwrap_or_default() };
+            let tecla = k.0.get(f).copied().unwrap_or_default();
             if f == ADELANTE {
                 moverse(p, caja(x, y, 42.0, 29.0), k, idioma);
             } else if f == RATON_MIRA {

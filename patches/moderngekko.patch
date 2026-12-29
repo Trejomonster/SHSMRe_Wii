@@ -3928,10 +3928,10 @@ index 0000000..aaa1c1b
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..7068a62
+index 0000000..0a3734a
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1301 @@
+@@ -0,0 +1,1296 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -4144,12 +4144,12 @@ index 0000000..7068a62
 +  void Update(u32 hud, u32 cursor)
 +  {
 +    using namespace ciface::Unified;
-+    const bool skippable =
-+        cursor == CURSOR_NONE && !Read(hud + HUD_PAUSED) &&
-+        (Read(hud + HUD_FRONT_END) ?
-+             Read(hud + HUD_FRONT_END_SCREEN) == FRONT_END_NEW_GAME_VIDEO :
-+             !GetHolders());
-+    SetSkippable(skippable);
++    const bool front_end = Read(hud + HUD_FRONT_END);
++    const bool video = front_end && Read(hud + HUD_FRONT_END_SCREEN) == FRONT_END_NEW_GAME_VIDEO;
++    const bool skippable = cursor == CURSOR_NONE && !Read(hud + HUD_PAUSED) &&
++                           (front_end ? video : !GetHolders());
++    // On the keyboard there's only Escape, which pauses: skipping a cutscene is up to the player there.
++    SetSkippable(skippable && video);
 +    const bool held = IsSkipHeld();
 +    const bool pressed = held && !m_was_held;
 +    m_was_held = held;
@@ -4166,7 +4166,6 @@ index 0000000..7068a62
 +      // isn't there yet, so there's nothing to look at in it.
 +      if (pressed && skippable)
 +      {
-+        m_or_pause = IsSkipOrPause();
 +        Go(Step::Pause);
 +      }
 +      return;
@@ -4174,9 +4173,7 @@ index 0000000..7068a62
 +      SetScriptedInput(true, m_frames < 6 ? WII_1 : 0);
 +      if (GetPage(hud) == PAGE_PAUSE_SKIPPABLE)
 +        Go(Step::Skip);
-+      else if (m_or_pause && Read(hud + HUD_PAUSED) && m_frames > 20)
-+        Finish();
-+      else if (!m_or_pause && GetPage(hud) == PAGE_PAUSE_CUTSCENE)
++      else if (GetPage(hud) == PAGE_PAUSE_CUTSCENE)
 +        Go(Step::Resume);
 +      else if (m_frames > 90)
 +        Finish();
@@ -4230,8 +4227,6 @@ index 0000000..7068a62
 +  int m_frames = 0;
 +  unsigned int m_button = 0;
 +  bool m_was_held = false;
-+  // Leave the pause menu open if it has nothing to skip.
-+  bool m_or_pause = false;
 +};
 +
 +// The keyboard on which the name of a profile is written, and what the computers ask for: an object in the HUD's.

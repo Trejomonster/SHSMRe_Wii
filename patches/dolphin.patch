@@ -5736,10 +5736,10 @@ index 0000000000..302283ac16
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
 new file mode 100644
-index 0000000000..1cf0743def
+index 0000000000..ee2a524fdd
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
-@@ -0,0 +1,1995 @@
+@@ -0,0 +1,1987 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/Unified.h"
@@ -5830,7 +5830,6 @@ index 0000000000..1cf0743def
 +std::atomic<float> s_script_y = 0;
 +std::atomic<bool> s_skip_held = false;
 +std::atomic<bool> s_skippable = false;
-+std::atomic<bool> s_skip_or_pause = false;
 +// The arrow keys choose in the menus, until the mouse moves.
 +std::atomic<bool> s_arrows_used = false;
 +// Escape has been pressed in a menu, and nobody has asked yet.
@@ -6686,14 +6685,12 @@ index 0000000000..1cf0743def
 +    {
 +      s_menu_escape = true;
 +    }
-+    // During a cutscene, Escape skips it. When it's also the key that pauses, the menu is only for the
-+    // ones that can't be skipped.
++    // Escape skips the videos, which can't be paused. Cutscenes are only skipped from the pause menu.
 +    if (!escape)
 +      m_escape_skips = false;
 +    else if (!escape_was_held)
 +      m_escape_skips = !typing && !goes_back && s_skippable;
 +    const bool pause_skips = m_escape_skips && pause_key == "ESCAPE";
-+    s_skip_or_pause = pause_skips;
 +
 +    // The press that starts the game does nothing else, however long it is.
 +    const bool start = held(SDL_GAMEPAD_BUTTON_START);
@@ -7664,11 +7661,6 @@ index 0000000000..1cf0743def
 +  s_skippable = skippable;
 +}
 +
-+bool IsSkipOrPause()
-+{
-+  return s_skip_or_pause;
-+}
-+
 +bool SetVirtualGamepad(std::string_view kind)
 +{
 +  const std::lock_guard lock(s_virtual_mutex);
@@ -7737,10 +7729,10 @@ index 0000000000..1cf0743def
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
 new file mode 100644
-index 0000000000..214a5459b2
+index 0000000000..12d3d572c9
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,244 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -7961,10 +7953,8 @@ index 0000000000..214a5459b2
 +unsigned int GetKeyScanCode(std::string_view key);
 +// True while the player holds the button that skips a cutscene.
 +bool IsSkipHeld();
-+// Whether there may be a cutscene now, for the keys that do something else the rest of the time.
++// Whether there is a video that Escape can skip now.
 +void SetSkippable(bool skippable);
-+// The key that skips is also the one that pauses, so a cutscene that can't be skipped is paused.
-+bool IsSkipOrPause();
 +
 +// Whether the player wants to see how the game performs. A key changes it.
 +bool AreStatsShown();
