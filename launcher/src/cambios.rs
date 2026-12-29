@@ -511,6 +511,26 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
             const u32 queda = 256 - mem_read32(ctx, 0x8000233Cu);
             ctx->gpr[0] = (ctx->gpr[0] & 0xFFFFFF00u) | (((ctx->gpr[0] & 0xFFu) * queda + 128) >> 8);
         }"#),
+    (0x801E81C0, "or   r3, r30, r30", r#"ctx->gpr[3] = ctx->gpr[30] | ctx->gpr[30];"#, r#"ctx->gpr[3] = ctx->gpr[30]; if (mem_read32(ctx, 0x8000233Cu) >= 256) goto label_801E81C8;"#),
+    (0x801E8564, "li      r8, 255", r#"ctx->gpr[8] = (u32)(s32)(255);"#, r#"ctx->gpr[8] = 255; ctx->gpr[8] = (ctx->gpr[8] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E874C, "lwz     r19, 4(r21)", r#"ctx->gpr[19] = mem_read32(ctx, ea);"#, r#"ctx->gpr[19] = mem_read32(ctx, ea); ctx->gpr[19] = (ctx->gpr[19] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E88C4, "lwz     r7, 40(r1)", r#"ctx->gpr[7] = mem_read32(ctx, ea);"#, r#"ctx->gpr[7] = mem_read32(ctx, ea); ctx->gpr[7] = (ctx->gpr[7] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E89E0, "lwz     r5, 32(r1)", r#"ctx->gpr[5] = mem_read32(ctx, ea);"#, r#"ctx->gpr[5] = mem_read32(ctx, ea); ctx->gpr[5] = (ctx->gpr[5] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E8A9C, "lwz     r21, -26316(r13)", r#"ctx->gpr[21] = mem_read32(ctx, ea);"#, r#"ctx->gpr[21] = mem_read32(ctx, ea); ctx->gpr[21] = (ctx->gpr[21] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E8D18, "lwz     r21, 12(r19)", r#"ctx->gpr[21] = mem_read32(ctx, ea);"#, r#"ctx->gpr[21] = mem_read32(ctx, ea); ctx->gpr[21] = (ctx->gpr[21] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E906C, "lwz     r3, 24(r1)", r#"ctx->gpr[3] = mem_read32(ctx, ea);"#, r#"ctx->gpr[3] = mem_read32(ctx, ea); ctx->gpr[3] = (ctx->gpr[3] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E9118, "lwz     r3, 24(r1)", r#"ctx->gpr[3] = mem_read32(ctx, ea);"#, r#"ctx->gpr[3] = mem_read32(ctx, ea); ctx->gpr[3] = (ctx->gpr[3] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E91D0, "lwz     r6, 24(r1)", r#"ctx->gpr[6] = mem_read32(ctx, ea);"#, r#"ctx->gpr[6] = mem_read32(ctx, ea); ctx->gpr[6] = (ctx->gpr[6] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E9264, "lwz     r3, 24(r1)", r#"ctx->gpr[3] = mem_read32(ctx, ea);"#, r#"ctx->gpr[3] = mem_read32(ctx, ea); ctx->gpr[3] = (ctx->gpr[3] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E931C, "lwz     r6, 24(r1)", r#"ctx->gpr[6] = mem_read32(ctx, ea);"#, r#"ctx->gpr[6] = mem_read32(ctx, ea); ctx->gpr[6] = (ctx->gpr[6] * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;"#),
+    (0x801E51F0, "li      r3, 2560", r#"ctx->gpr[3] = (u32)(s32)(2560);"#, r#"ctx->gpr[3] = 2552;"#),
+    (0x801E5210, "li      r3, 2560", r#"ctx->gpr[3] = (u32)(s32)(2560);"#, r#"ctx->gpr[3] = 2552;"#),
+    (0x801E4A34, "li      r3, 2560", r#"ctx->gpr[3] = (u32)(s32)(2560);"#, r#"ctx->gpr[3] = 2552;"#),
+    (0x801E4A54, "li      r3, 2560", r#"ctx->gpr[3] = (u32)(s32)(2560);"#, r#"ctx->gpr[3] = 2552;"#),
+    (0x801E51C4, "extsh r4, r0", r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0];"#, r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0] - 8;"#),
+    (0x801E5220, "extsh r4, r0", r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0];"#, r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0] - 8;"#),
+    (0x801E4A08, "extsh r4, r0", r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0];"#, r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0] - 8;"#),
+    (0x801E4A64, "extsh r4, r0", r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0];"#, r#"ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0] - 8;"#),
     (0x801AD0E4, "stwu     r1, -16(r1)", r#"u32 ea = ctx->gpr[1] + (u32)(s32)(-16);"#, r#"if (ctx->gpr[3] - 0x93F00000u < 0x100000u) {
             ctx->gpr[3] = mem_read32(ctx, 0x93F00010u);
             mem_write32(ctx, 0x93F00010u, 0);

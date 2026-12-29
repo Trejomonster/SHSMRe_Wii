@@ -17,6 +17,8 @@ AJUSTES = [
 # Con mando, el jugador gira con la palanca como en la version de PS2, no con el puntero. El runtime
 # deja en 0x80002300 si la palanca manda, cuanto se empuja a los lados y cuanto arriba o abajo; aqui se
 # guardan detras lo rapido que se gira y la altura de la vista (StickView en shattered_memories.cpp).
+# La opacidad de una pieza de la estatica, quitandole lo que diga 0x8000233C (de 0 a 256).
+ATENUADA = ' {0} = ({0} * (256 - mem_read32(ctx, 0x8000233Cu)) + 128) >> 8;'
 LEE = 'f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));'
 PALANCA = """
 #define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
@@ -497,6 +499,20 @@ CAMBIOS = [
             const u32 queda = 256 - mem_read32(ctx, 0x8000233Cu);
             ctx->gpr[0] = (ctx->gpr[0] & 0xFFFFFF00u) | (((ctx->gpr[0] & 0xFFu) * queda + 128) >> 8);
         }"""),
+    # Despues de esa capa, 801E8314 pinta las franjas de arriba y abajo, las rayas y el tramo movido de una cinta,
+    # cada cosa con su opacidad. A 0 no se dibuja nada de ello; lo demas se atenua igual que la capa.
+    (0x801E81C0, 'or   r3, r30, r30', 'ctx->gpr[3] = ctx->gpr[30] | ctx->gpr[30];',
+     'ctx->gpr[3] = ctx->gpr[30]; if (mem_read32(ctx, 0x8000233Cu) >= 256) goto label_801E81C8;'),
+    (0x801E8564, 'li      r8, 255', 'ctx->gpr[8] = (u32)(s32)(255);', 'ctx->gpr[8] = 255;' + ATENUADA.format('ctx->gpr[8]')),
+    *[(a, f'lwz     r{r}, {d}', f'ctx->gpr[{r}] = mem_read32(ctx, ea);', f'ctx->gpr[{r}] = mem_read32(ctx, ea);' + ATENUADA.format(f'ctx->gpr[{r}]'))
+      for a, r, d in ((0x801E874C, 19, '4(r21)'), (0x801E88C4, 7, '40(r1)'), (0x801E89E0, 5, '32(r1)'), (0x801E8A9C, 21, '-26316(r13)'), (0x801E8D18, 21, '12(r19)'),
+                      (0x801E906C, 3, '24(r1)'), (0x801E9118, 3, '24(r1)'), (0x801E91D0, 6, '24(r1)'), (0x801E9264, 3, '24(r1)'), (0x801E931C, 6, '24(r1)'))],
+    # El resplandor de las luces se estira a toda la pantalla desde una esquina de 160 x 132 de una textura de
+    # 320 x 264; el resto guarda la imagen sin tratar, y al suavizar asomaba en la ultima columna y la ultima
+    # fila como una linea clara. Que lea hasta el centro del ultimo punto bueno (las coordenadas van en 1/16).
+    *[(a, 'li      r3, 2560', 'ctx->gpr[3] = (u32)(s32)(2560);', 'ctx->gpr[3] = 2552;') for a in (0x801E51F0, 0x801E5210, 0x801E4A34, 0x801E4A54)],
+    *[(a, 'extsh r4, r0', 'ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0];', 'ctx->gpr[4] = (u32)(s32)(s16)ctx->gpr[0] - 8;')
+      for a in (0x801E51C4, 0x801E5220, 0x801E4A08, 0x801E4A64)],
     # Las pestanas de Opciones prestan al juego una lista de piezas que no es de su memoria (options_pages.cpp).
     # Cuando va a soltarla, que suelte la suya, que esta guardada en 0x93E00010. La pausa con el modo
     # foto (photo_menu.cpp) hace lo mismo con otra, en 0x93F00010.
