@@ -5736,10 +5736,10 @@ index 0000000000..302283ac16
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
 new file mode 100644
-index 0000000000..ee2a524fdd
+index 0000000000..bf4f390d94
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
-@@ -0,0 +1,1987 @@
+@@ -0,0 +1,1990 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/Unified.h"
@@ -6802,7 +6802,10 @@ index 0000000000..ee2a524fdd
 +    }
 +    m_typed &= typing;
 +
-+    UpdatePrompt((wii & WII_A) || (s_prompt == Prompt::Climb && !typing && key("SPACE")), now);
++    if (s_prompt == Prompt::Swim && s_active_style == Style::Keyboard)
++      UpdatePrompt(action(KEY_FORWARD), now);
++    else
++      UpdatePrompt((wii & WII_A) || (s_prompt == Prompt::Climb && !typing && key("SPACE")), now);
 +
 +    const auto axis = [&](KeyAction negative, KeyAction positive) {
 +      return float(action(positive)) - float(action(negative));
@@ -6923,7 +6926,7 @@ index 0000000000..ee2a524fdd
 +      m_tap_time = now;
 +      if (prompt == Prompt::ShelfLeft || prompt == Prompt::ShelfRight)
 +        StartThrow(prompt == Prompt::ShelfLeft ? THROW_LEFT : THROW_RIGHT, now);
-+      if (prompt == Prompt::Wheelchair && s_active_style != Style::Keyboard)
++      if (prompt == Prompt::Swim || (prompt == Prompt::Wheelchair && s_active_style != Style::Keyboard))
 +        s_pushed = true;
 +    }
 +    m_prompt_held = held;
@@ -7729,10 +7732,10 @@ index 0000000000..ee2a524fdd
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
 new file mode 100644
-index 0000000000..12d3d572c9
+index 0000000000..ad8ff4f126
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,246 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -7819,10 +7822,12 @@ index 0000000000..12d3d572c9
 +  // The player is in a wheelchair. Each press of the action button, or each time that the mouse goes up,
 +  // pushes its wheels.
 +  Wheelchair,
++  // Each press of the action button, or of the key that walks forward, is a stroke. The mouse is for looking around.
++  Swim,
 +};
 +void SetPrompt(Prompt prompt);
 +bool IsTapping();
-+// Whether the wheels were pushed since the last time.
++// Whether there was a push since the last time.
 +bool TakePush();
 +void SetScreen(Screen screen);
 +// Whether the hand is on something that it can hold, or already holds it.

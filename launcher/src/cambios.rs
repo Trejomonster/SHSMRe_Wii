@@ -353,6 +353,16 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
             mem_write32(ctx, ctx->gpr[3] + 96, 0x3F800000u);
         }
         u32 ea = ctx->gpr[3] + (u32)(s32)(96);"#),
+    (0x80152604, "lwz     r0, 116(r30)", r#"u32 ea = ctx->gpr[30] + (u32)(s32)(116);"#, r#"if (!mem_read32(ctx, ctx->gpr[30] + 116)) {
+            mem_write32(ctx, 0x80002440u, 2);
+            if (mem_read32(ctx, 0x80002444u)) {
+                mem_write32(ctx, ctx->gpr[3] + 92, 0x3F800000u);
+                mem_write32(ctx, ctx->gpr[3] + 96, 0x3F800000u);
+            }
+        }
+        u32 ea = ctx->gpr[30] + (u32)(s32)(116);"#),
+    (0x801536E4, "lfs     f1, 92(r3)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea)); if (mem_read32(ctx, 0x80002444u)) value = 1;"#),
+    (0x80153778, "lfs     f1, 96(r3)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea)); if (mem_read32(ctx, 0x80002444u)) value = 1;"#),
     (0x80005F34, "cmplwi  cr1, r5, 0x0000", r#"u32 val_a = (u32)(ctx->gpr[5]);"#, r#"if (ppc_native_memmove(ctx, ctx->gpr[3], ctx->gpr[4], ctx->gpr[5])) { ctx->pc = ctx->lr & ~3u; return; } u32 val_a = (u32)(ctx->gpr[5]);"#),
     (0x802A380C, "lbz     r6, 0(r5)", r#"u32 ea = ctx->gpr[5] + (u32)(s32)(0);"#, r#"while (ctx->gpr[11] == 0 && ctx->ctr > 1 && ppc_flat_is_ram(ctx->gpr[5])) {
             u64 libres;
@@ -619,10 +629,16 @@ pub const ICONOS: &[&str] = &[
     "tex1_128x128_a717821073304b73_$_8@ps.png",
     "tex1_128x128_a717821073304b73_$_8@teclado.png",
     "tex1_128x128_a717821073304b73_$_8@xbox.png",
+    "tex1_128x128_b70bdb5479490501_$_8@nintendo.png",
+    "tex1_128x128_b70bdb5479490501_$_8@ps.png",
+    "tex1_128x128_b70bdb5479490501_$_8@xbox.png",
     "tex1_128x128_b9f332dfd981764c_$_8@nintendo.png",
     "tex1_128x128_b9f332dfd981764c_$_8@ps.png",
     "tex1_128x128_b9f332dfd981764c_$_8@teclado.png",
     "tex1_128x128_b9f332dfd981764c_$_8@xbox.png",
+    "tex1_128x128_c094252068283846_$_8@nintendo.png",
+    "tex1_128x128_c094252068283846_$_8@ps.png",
+    "tex1_128x128_c094252068283846_$_8@xbox.png",
     "tex1_128x128_e002b78b7204d342_$_8@nintendo.png",
     "tex1_128x128_e002b78b7204d342_$_8@ps.png",
     "tex1_128x128_e002b78b7204d342_$_8@teclado.png",

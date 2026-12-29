@@ -329,6 +329,8 @@ def sacudir(estilo, eje, lado, ancho):
 # El aviso de la silla de ruedas. Con raton: el raton, que prompts.cpp desliza hacia arriba, y su flecha. Con mando:
 # el boton suelto y pulsado, que se turnan.
 DESLIZAR = {"raton": "tex1_128x128_e002b78b7204d342_$_8", "flecha": "tex1_128x32_497e290ce19474f0_$_8"}
+# El de nadar: con mando, los mismos. Con teclado, la tecla de avanzar: la pinta el launcher (NADAR en teclado.rs).
+NADAR = {"raton": "tex1_128x128_c094252068283846_$_8", "flecha": "tex1_128x128_b70bdb5479490501_$_8"}
 
 
 def deslizar(estilo, que):
@@ -374,6 +376,8 @@ if __name__ == "__main__":
     for estilo in (*BOTONES, "teclado"):
         for que, nombre in DESLIZAR.items():
             deslizar(estilo, que).save(f"{salida}/{nombre}@{estilo}.png")
+            if estilo != "teclado":
+                deslizar(estilo, que).save(f"{salida}/{NADAR[que]}@{estilo}.png")
     vacia = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
     vacia.save(f"{salida}/{PUNTERO}@sin-puntero.png")
     for nombre in FLECHAS:

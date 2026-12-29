@@ -3597,10 +3597,10 @@ index 0000000..e5fa5fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.cpp b/src/runtime/prompts.cpp
 new file mode 100644
-index 0000000..019f89f
+index 0000000..9342686
 --- /dev/null
 +++ b/src/runtime/prompts.cpp
-@@ -0,0 +1,293 @@
+@@ -0,0 +1,313 @@
 +#include "prompts.hpp"
 +
 +#include <algorithm>
@@ -3640,6 +3640,11 @@ index 0000000..019f89f
 +// With a gamepad, the button and the same one pressed.
 +constexpr u32 WHEELCHAIR_PLAYER = 0x900B6BB0;
 +constexpr u32 WHEELCHAIR_ARROW = 0x900B6870;
++constexpr u32 SWIM_PAGE = 61;
++constexpr u32 SWIM_CONTAINER = 0x900B6F10;
++// Two of its four drawings of the player, for the key or the button and the same one pressed.
++constexpr u32 SWIM_PLAYER = 0x900B74E0;
++constexpr u32 SWIM_ARROW = 0x900B73C0;
 +// A line of text to make others like it.
 +constexpr u32 TEXT_MODEL = 0x900B8250;
 +// The drawings for an enemy in front, which are the mouse or the stick going up and down.
@@ -3668,13 +3673,17 @@ index 0000000..019f89f
 +constexpr u32 NOTHINGS_SIZE = NOTHING_COUNT * PIECE_SIZE;
 +
 +constexpr u32 WHEELCHAIR_PIECES = MEMORY + 0x5000;
-+constexpr u32 WHEELCHAIR_NOTHINGS = WHEELCHAIR_PIECES + 2 * PIECE_SIZE;
++constexpr u32 SWIM_PIECES = WHEELCHAIR_PIECES + 2 * PIECE_SIZE + NOTHINGS_SIZE;
 +
-+// The game sets the first one in every frame that the wheelchair can be pushed, and takes the push from the second
-+// one. See game_patches.py.
-+constexpr u32 IN_WHEELCHAIR = 0x80002440;
-+constexpr u32 PUSH_WHEELS = 0x80002444;
-+constexpr auto RIDING_TIME = std::chrono::milliseconds(500);
++// The game sets the first one in every frame that the wheelchair can be pushed or that the player swims, and takes
++// the push from the second one. See game_patches.py.
++constexpr u32 PUSHABLE = 0x80002440;
++constexpr u32 PUSH = 0x80002444;
++constexpr u32 PUSHABLE_WATER = 2;
++constexpr auto PUSHABLE_TIME = std::chrono::milliseconds(500);
++// The game looks every 0.65 seconds for whether there is another stroke, so a push has to last longer than that for
++// the player not to stop between one and the next.
++constexpr auto STROKE_TIME = std::chrono::milliseconds(800);
 +
 +constexpr u32 HELD_RIGHT = 4;
 +constexpr u32 HELD_BOTTOM = 2;
@@ -3836,14 +3845,15 @@ index 0000000..019f89f
 +    put(DOOR_PAGE, door, shakes, NOTHINGS + 3 * NOTHINGS_SIZE);
 +  }
 +
-+  const u32 wheelchair = WHEELCHAIR_CONTAINER + shift;
-+  if (Read(wheelchair) == CLASS_CONTAINER && Read(WHEELCHAIR_PLAYER + shift) == CLASS_IMAGE)
-+  {
-+    constexpr std::array<u32, 2> pieces = {WHEELCHAIR_PIECES, WHEELCHAIR_PIECES + PIECE_SIZE};
-+    constexpr std::array<u32, 2> models = {WHEELCHAIR_PLAYER, WHEELCHAIR_ARROW};
++  const auto put_push = [&](u32 page, u32 container, u32 player, u32 arrow, u32 memory) {
++    container += shift;
++    if (Read(container) != CLASS_CONTAINER || Read(player + shift) != CLASS_IMAGE)
++      return;
++    const std::array<u32, 2> pieces = {memory, memory + PIECE_SIZE};
++    const std::array<u32, 2> models = {player, arrow};
 +    std::array<Place, 2> places;
 +    std::array<float, 2> alphas;
-+    if (Unified::GetActiveStyle() == Unified::Style::Keyboard)
++    if (page == WHEELCHAIR_PAGE && Unified::GetActiveStyle() == Unified::Style::Keyboard)
 +    {
 +      const float passed = float(std::fmod(time, SLIDE_TIME));
 +      const float moved = std::clamp((passed - SLIDE_SHOW) / SLIDE_MOVE, 0.f, 1.f);
@@ -3859,8 +3869,8 @@ index 0000000..019f89f
 +    }
 +    for (std::size_t i = 0; i != pieces.size(); ++i)
 +    {
-+      if (!is_ready(pieces[i], wheelchair))
-+        Copy(WHEELCHAIR_PLAYER + shift, pieces[i], wheelchair, places[i]);
++      if (!is_ready(pieces[i], container))
++        Copy(player + shift, pieces[i], container, places[i]);
 +      Set(pieces[i] + IMAGE_TEXTURE, Read(models[i] + shift + IMAGE_TEXTURE));
 +      WriteFloat(pieces[i] + PIECE_WIDTH, places[i].width);
 +      WriteFloat(pieces[i] + PIECE_HEIGHT, places[i].height);
@@ -3868,21 +3878,31 @@ index 0000000..019f89f
 +      WriteFloat(pieces[i] + PIECE_BOTTOM, places[i].bottom);
 +      WriteFloat(pieces[i] + PIECE_ALPHA, alphas[i]);
 +    }
-+    put(WHEELCHAIR_PAGE, wheelchair, pieces, WHEELCHAIR_NOTHINGS);
-+  }
++    put(page, container, pieces, memory + u32(pieces.size()) * PIECE_SIZE);
++  };
++  put_push(WHEELCHAIR_PAGE, WHEELCHAIR_CONTAINER, WHEELCHAIR_PLAYER, WHEELCHAIR_ARROW, WHEELCHAIR_PIECES);
++  put_push(SWIM_PAGE, SWIM_CONTAINER, SWIM_PLAYER, SWIM_ARROW, SWIM_PIECES);
 +
-+  if (Read(IN_WHEELCHAIR))
++  if (const u32 pushable = Read(PUSHABLE))
 +  {
-+    Write(IN_WHEELCHAIR, 0);
-+    m_riding_end = now + RIDING_TIME;
++    Write(PUSHABLE, 0);
++    m_swimming = pushable == PUSHABLE_WATER;
++    m_pushable_end = now + PUSHABLE_TIME;
 +  }
-+  const bool riding = now < m_riding_end;
-+  if (Unified::TakePush() && riding)
-+    Set(PUSH_WHEELS, 1);
++  const bool can_push = now < m_pushable_end;
++  if (Unified::TakePush() && can_push)
++  {
++    m_stroke_end = now + STROKE_TIME;
++    Set(PUSH, 1);
++  }
++  // The wheelchair clears it itself.
++  if (m_swimming && (!can_push || now >= m_stroke_end))
++    Set(PUSH, 0);
 +
 +  const bool climbing = ReadPlayer(PLAYER_CLIMBING) >> 24 != 0;
 +  const auto side = [&](u32 container) { return Read(container + shift + PIECE_SHOWN) != 0; };
-+  Unified::SetPrompt(riding                               ? Unified::Prompt::Wheelchair :
++  Unified::SetPrompt(can_push && m_swimming               ? Unified::Prompt::Swim :
++                     can_push                             ? Unified::Prompt::Wheelchair :
 +                     climbing                             ? Unified::Prompt::Climb :
 +                     FindShown(hud, DOOR_PAGE)            ? Unified::Prompt::Door :
 +                     !FindShown(hud, SHELF_PAGE)          ? Unified::Prompt::None :
@@ -3896,10 +3916,10 @@ index 0000000..019f89f
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.hpp b/src/runtime/prompts.hpp
 new file mode 100644
-index 0000000..aaa1c1b
+index 0000000..59db4fc
 --- /dev/null
 +++ b/src/runtime/prompts.hpp
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,28 @@
 +#pragma once
 +
 +#include <chrono>
@@ -3907,8 +3927,8 @@ index 0000000..aaa1c1b
 +
 +namespace moderngekko {
 +// What the game asks for by drawing someone who waves the Wii Remote: climbing faster, knocking a shelf down
-+// getting rid of who grabs the player through a door and pushing the wheels of a wheelchair. The keys and buttons for it take the place of those
-+// drawings, and do the same.
++// getting rid of who grabs the player through a door, pushing the wheels of a wheelchair and swimming. The keys and
++// buttons for it take the place of those drawings, and do the same.
 +class Prompts
 +{
 +public:
@@ -3922,8 +3942,10 @@ index 0000000..aaa1c1b
 +  using Clock = std::chrono::steady_clock;
 +  // The drawings move with the time since then, because there can be any number of frames in a second.
 +  Clock::time_point m_start = Clock::now();
-+  // Until when the player is taken to be in the wheelchair.
-+  Clock::time_point m_riding_end{};
++  // Until when the player is taken to be in the wheelchair or in the water.
++  Clock::time_point m_pushable_end{};
++  bool m_swimming = false;
++  Clock::time_point m_stroke_end{};
 +};
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp

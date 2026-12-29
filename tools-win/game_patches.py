@@ -366,6 +366,19 @@ CAMBIOS = [
             mem_write32(ctx, ctx->gpr[3] + 96, 0x3F800000u);
         }
         u32 ea = ctx->gpr[3] + (u32)(s32)(96);"""),
+    # Al nadar mira lo mismo: una brazada con cada brazo. Aqui el empuje dura lo que diga prompts.cpp, porque el
+    # juego vuelve a mirarlo en mitad de cada brazada para saber si hay otra.
+    (0x80152604, 'lwz     r0, 116(r30)', 'u32 ea = ctx->gpr[30] + (u32)(s32)(116);',
+     """if (!mem_read32(ctx, ctx->gpr[30] + 116)) {
+            mem_write32(ctx, 0x80002440u, 2);
+            if (mem_read32(ctx, 0x80002444u)) {
+                mem_write32(ctx, ctx->gpr[3] + 92, 0x3F800000u);
+                mem_write32(ctx, ctx->gpr[3] + 96, 0x3F800000u);
+            }
+        }
+        u32 ea = ctx->gpr[30] + (u32)(s32)(116);"""),
+    (0x801536E4, 'lfs     f1, 92(r3)', LEE, LEE + ' if (mem_read32(ctx, 0x80002444u)) value = 1;'),
+    (0x80153778, 'lfs     f1, 96(r3)', LEE, LEE + ' if (mem_read32(ctx, 0x80002444u)) value = 1;'),
     # La funcion con la que copia memoria.
     (0x80005F34, 'cmplwi  cr1, r5, 0x0000', 'u32 val_a = (u32)(ctx->gpr[5]);',
      'if (ppc_native_memmove(ctx, ctx->gpr[3], ctx->gpr[4], ctx->gpr[5])) { ctx->pc = ctx->lr & ~3u; return; }'

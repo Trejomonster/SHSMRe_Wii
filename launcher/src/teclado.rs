@@ -24,7 +24,7 @@ const MARCAR: usize = 12; const GPS: usize = 13; const CAMARA: usize = 14;
 pub const PAUSA: usize = 15;
 pub const ESTADISTICAS: usize = 16;
 /// Si cambian los dibujos, se suma uno para que se vuelvan a pintar en las carpetas que ya los tienen.
-pub const DIBUJOS: u32 = 4;
+pub const DIBUJOS: u32 = 5;
 
 /// Las teclas que se pueden usar, con el codigo que da el teclado (mas 0x80 las extendidas), que no depende de
 /// su distribucion. Faltan las que usa la ventana del juego (F1, F5, F7, F9, F10, F11 y Alt) y las de Windows.
@@ -157,6 +157,8 @@ const MOVIL: Color = c(0x14beeb, 1.0);
 /// Los botones del juego. Cada casilla conserva su sitio, porque el juego recorta la imagen por coordenadas fijas.
 const BOTONES: &str = "tex1_256x64_07e1b7f4228d7eee_$_9";
 const LAMINA: &str = "tex1_64x256_5913e6d094694c4e_$_9";
+/// El aviso de nadar: la tecla de avanzar, suelta y pulsada. El motor las turna.
+const NADAR: [&str; 2] = ["tex1_128x128_c094252068283846_$_8", "tex1_128x128_b70bdb5479490501_$_8"];
 
 fn letrero(tamano: f32, color: Color) -> Letra { letra(tamano, 600, color).familia("Segoe UI") }
 
@@ -351,6 +353,14 @@ fn lamina(p: &Pintor, k: &Teclas, idioma: usize) {
     }
 }
 
+/// La tecla con la que se nada, de 256x256. Las que llevan una palabra son mas anchas.
+fn nadar(p: &Pintor, tecla: &str, idioma: usize, pulsar: bool) {
+    let ancha = !RATON.contains(&tecla) && !es_flecha(tecla) && corto(tecla, idioma).chars().count() > 2;
+    let (w, h) = if ancha { (240.0, 124.0) } else { (156.0, 156.0) };
+    let r = rect(128.0 - w / 2.0, 128.0 - h / 2.0, w, h);
+    if pulsar { pulsada(p, r, tecla, idioma) } else { simbolo(p, r, tecla, idioma, false) }
+}
+
 /// Un boton del movil de Harry, de 512x512, sobre su fondo.
 fn boton_movil(p: &Pintor, tecla: &str, idioma: usize, fondo: Color) {
     let r = rect(0.0, 0.0, 512.0, 512.0);
@@ -417,6 +427,10 @@ fn iconos(d: &Dibujo, destino: &Path, k: &Teclas, idioma: usize) -> Win<()> {
     for (i, (_, variante)) in IDIOMAS_JUEGO.iter().enumerate() {
         let im = d.lienzo(2048, 1024, |p| p.colocado([2048.0 / 570.0, 0.0, 0.0, 1024.0 / 290.0, 0.0, 0.0], || lamina(p, k, i)))?;
         d.guardar(&destino.join(format!("{LAMINA}@teclado{variante}.png")), 2048, 1024, &im)?;
+    }
+    for (i, nombre) in NADAR.iter().enumerate() {
+        let im = d.lienzo(256, 256, |p| nadar(p, k.0[ADELANTE], idioma, i == 1))?;
+        d.guardar(&destino.join(format!("{nombre}@teclado.png")), 256, 256, &im)?;
     }
     Ok(())
 }
