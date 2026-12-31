@@ -88,10 +88,10 @@ index aeafd0e..9142805 100644
  std::optional<std::string> HashDirectorySha256(const std::filesystem::path& root);
  }  // namespace moderngekko
 diff --git a/include/moderngekko/runtime.hpp b/include/moderngekko/runtime.hpp
-index 0adc855..5addfa3 100644
+index 0adc855..8fc780b 100644
 --- a/include/moderngekko/runtime.hpp
 +++ b/include/moderngekko/runtime.hpp
-@@ -32,6 +32,24 @@ struct GraphicsSettings
+@@ -32,6 +32,30 @@ struct GraphicsSettings
  {
    std::string backend;
    std::optional<int> internal_resolution_scale;
@@ -111,12 +111,18 @@ index 0adc855..5addfa3 100644
 +  // The circle where the flashlight points and the eye of what is seen in first person.
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
++  // Moving the mouse turns the camera, as the right stick does, instead of pointing with the flashlight.
++  bool mouse_camera = false;
++  // How far it turns: from 1 to 10.
++  int mouse_sensitivity = 5;
++  // The light of a DualSense follows the flashlight, the phone and the enemies.
++  bool lightbar = false;
 +  // Device interface of the monitor. Empty for the main one.
 +  std::string monitor;
  };
  
  struct AudioSettings
-@@ -50,6 +68,14 @@ struct AutomationSettings
+@@ -50,6 +74,14 @@ struct AutomationSettings
    std::filesystem::path directory;
  };
  
@@ -131,7 +137,7 @@ index 0adc855..5addfa3 100644
  enum class WindowSystem
  {
    Default,
-@@ -66,6 +92,10 @@ struct RuntimeConfig
+@@ -66,6 +98,10 @@ struct RuntimeConfig
    GraphicsSettings graphics;
    AudioSettings audio;
    InputSettings input;
@@ -143,7 +149,7 @@ index 0adc855..5addfa3 100644
    bool headless = false;
    bool fullscreen = false;
 diff --git a/src/runtime/dolphin_runtime.cpp b/src/runtime/dolphin_runtime.cpp
-index f9b5405..2d71cd4 100644
+index f9b5405..ec4a5df 100644
 --- a/src/runtime/dolphin_runtime.cpp
 +++ b/src/runtime/dolphin_runtime.cpp
 @@ -2,12 +2,14 @@
@@ -331,7 +337,19 @@ index f9b5405..2d71cd4 100644
    jit.SetStaticRecompModuleSource(std::move(recomp_source));
  
    s_runtime_active = true;
-@@ -777,6 +850,18 @@ RuntimeRunResult Runtime::Run() {
+@@ -730,8 +803,10 @@ Runtime::~Runtime() {
+     m_impl->automation_registered = false;
+   }
+   m_impl->state_hook = {};
+-  if (m_impl->controllers_initialized)
++  if (m_impl->controllers_initialized) {
++    ciface::Unified::RestoreLights();
+     UICommon::ShutdownControllers();
++  }
+   if (m_impl->ui_initialized)
+     UICommon::Shutdown();
+   std::lock_guard lock(s_runtime_mutex);
+@@ -777,6 +852,18 @@ RuntimeRunResult Runtime::Run() {
              RuntimeError{RuntimeErrorCode::BootFailed,
                           "Dolphin rejected the extracted disc"}};
    }
@@ -350,7 +368,7 @@ index f9b5405..2d71cd4 100644
    m_impl->state_hook =
        Core::AddOnStateChangedCallback([this](Core::State state) {
          if (state == Core::State::Uninitialized && m_impl->platform)
-@@ -796,6 +881,8 @@ RuntimeRunResult Runtime::Run() {
+@@ -796,6 +883,8 @@ RuntimeRunResult Runtime::Run() {
                                                     std::memory_order_relaxed);
          m_impl->automation_state.present_count.store(info.present_count,
                                                       std::memory_order_relaxed);
@@ -579,10 +597,10 @@ index 85860a5..a6b824e 100644
  }  // namespace moderngekko
 diff --git a/src/runtime/game_settings.cpp b/src/runtime/game_settings.cpp
 new file mode 100644
-index 0000000..0ef59fc
+index 0000000..0034f6a
 --- /dev/null
 +++ b/src/runtime/game_settings.cpp
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,504 @@
 +#include "game_settings.hpp"
 +
 +#include <algorithm>
@@ -692,6 +710,9 @@ index 0000000..0ef59fc
 +  graphics.black_bars = settings.black_bars;
 +  graphics.hide_cursor_keyboard = settings.hide_cursor_keyboard;
 +  graphics.hide_cursor_gamepad = settings.hide_cursor_gamepad;
++  graphics.mouse_camera = settings.mouse_camera;
++  graphics.mouse_sensitivity = settings.mouse_sensitivity;
++  graphics.lightbar = settings.lightbar;
 +  return graphics;
 +}
 +
@@ -765,6 +786,9 @@ index 0000000..0ef59fc
 +  put(own, "Video", "black_bars", &GameSettings::black_bars, yes_or_no);
 +  put(own, "Video", "hide_cursor_keyboard", &GameSettings::hide_cursor_keyboard, yes_or_no);
 +  put(own, "Video", "hide_cursor_gamepad", &GameSettings::hide_cursor_gamepad, yes_or_no);
++  put(own, "Input", "mouse_camera", &GameSettings::mouse_camera, yes_or_no);
++  put(own, "Input", "mouse_sensitivity", &GameSettings::mouse_sensitivity, number);
++  put(own, "Input", "lightbar", &GameSettings::lightbar, yes_or_no);
 +  put(own, "Video", "fullscreen", &GameSettings::fullscreen, yes_or_no);
 +  put(graphics, "Hardware", "VSync", &GameSettings::vsync,
 +      [](bool on) { return std::string(on ? "True" : "False"); });
@@ -996,6 +1020,9 @@ index 0000000..0ef59fc
 +  s_settings.black_bars = s_graphics.black_bars;
 +  s_settings.hide_cursor_keyboard = s_graphics.hide_cursor_keyboard;
 +  s_settings.hide_cursor_gamepad = s_graphics.hide_cursor_gamepad;
++  s_settings.mouse_camera = s_graphics.mouse_camera;
++  s_settings.mouse_sensitivity = s_graphics.mouse_sensitivity;
++  s_settings.lightbar = s_graphics.lightbar;
 +  s_settings.fullscreen = config.fullscreen;
 +  s_settings.vsync = Config::Get(Config::GFX_VSYNC);
 +  s_settings.texture_filter = int(Config::Get(Config::GFX_ENHANCE_MAX_ANISOTROPY)) > 0;
@@ -1080,10 +1107,10 @@ index 0000000..0ef59fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/game_settings.hpp b/src/runtime/game_settings.hpp
 new file mode 100644
-index 0000000..4dc33ae
+index 0000000..aedc70a
 --- /dev/null
 +++ b/src/runtime/game_settings.hpp
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,84 @@
 +#pragma once
 +
 +#include <filesystem>
@@ -1118,6 +1145,9 @@ index 0000000..4dc33ae
 +  bool black_bars = true;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
++  bool mouse_camera = false;
++  int mouse_sensitivity = 5;
++  bool lightbar = false;
 +  bool fullscreen = false;
 +  bool vsync = false;
 +  bool texture_filter = true;
@@ -1167,10 +1197,10 @@ index 0000000..4dc33ae
 +}  // namespace moderngekko
 diff --git a/src/runtime/guest_memory.hpp b/src/runtime/guest_memory.hpp
 new file mode 100644
-index 0000000..81450d3
+index 0000000..f808cd0
 --- /dev/null
 +++ b/src/runtime/guest_memory.hpp
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,133 @@
 +#pragma once
 +
 +#include <bit>
@@ -1283,6 +1313,25 @@ index 0000000..81450d3
 +    p[2 * i] = std::uint8_t(c >> 8);
 +    p[2 * i + 1] = std::uint8_t(c);
 +  }
++}
++
++// The pages that are on the screen, as a list of these: a list of pieces to draw and the number of the page.
++constexpr u32 HUD_SHOWN_PAGES = 0x6C8;
++constexpr u32 SHOWN_PAGE_SIZE = 0x24;
++constexpr u32 SHOWN_PIECES = 0x08;
++constexpr u32 SHOWN_NUMBER = 0x1C;
++
++// 0 if it isn't on the screen.
++inline u32 FindShown(u32 hud, u32 page)
++{
++  const u32 end = Read(hud + HUD_SHOWN_PAGES + 4);
++  u32 shown = Read(hud + HUD_SHOWN_PAGES);
++  for (int i = 0; shown < end && i != 16; ++i, shown += SHOWN_PAGE_SIZE)
++  {
++    if (Read(shown + SHOWN_NUMBER) == page)
++      return shown;
++  }
++  return 0;
 +}
 +}  // namespace moderngekko::guest
 diff --git a/src/runtime/menu_pieces.hpp b/src/runtime/menu_pieces.hpp
@@ -1552,10 +1601,10 @@ index 0000000..eb2de0c
 +}  // namespace moderngekko
 diff --git a/src/runtime/options_pages.cpp b/src/runtime/options_pages.cpp
 new file mode 100644
-index 0000000..44c56a5
+index 0000000..1c56b46
 --- /dev/null
 +++ b/src/runtime/options_pages.cpp
-@@ -0,0 +1,1138 @@
+@@ -0,0 +1,1181 @@
 +#include "options_pages.hpp"
 +
 +#include <algorithm>
@@ -1606,6 +1655,7 @@ index 0000000..44c56a5
 +constexpr u32 SAVED_BUTTON = MEMORY + 0x1C;
 +constexpr u32 CLICK_EVENT = MEMORY + 0x40;
 +constexpr u32 COLORS = MEMORY + 0x80;
++// MEMORY + 0x100 is OPTION_NAME, in shattered_memories.cpp.
 +// Two of them: the one that is shown and the next one. First the texts, then the lists and then the pieces.
 +constexpr u32 PAGES = MEMORY + 0x10000;
 +constexpr u32 PAGE_SIZE = 0x40000;
@@ -1664,11 +1714,12 @@ index 0000000..44c56a5
 +  return Text(text[GetLanguage()]);
 +}
 +
-+constexpr std::array<Translated, 4> TABS = {{
++constexpr std::array<Translated, 5> TABS = {{
 +    {u"OPTIONS", u"OPCIONES", u"OPTIONS"},
 +    {u"VIDEO", u"VÍDEO", u"VIDÉO"},
 +    {u"AUDIO", u"AUDIO", u"AUDIO"},
 +    {u"CONTROLS", u"CONTROLES", u"COMMANDES"},
++    {u"EXTRAS", u"EXTRAS", u"EXTRAS"},
 +}};
 +constexpr std::size_t TAB_AUDIO = 2;
 +constexpr Translated CHANGE_TAB = {u"TAB", u"PESTAÑA", u"ONGLET"};
@@ -1695,6 +1746,14 @@ index 0000000..44c56a5
 +                                             u"Masquer curseur (clavier/souris)"};
 +constexpr Translated HIDE_CURSOR_GAMEPAD = {u"Hide cursor (controller)", u"Ocultar cursor (mando)",
 +                                            u"Masquer curseur (manette)"};
++
++constexpr Translated MOUSE_MODE = {u"Mouse flashlight", u"Linterna con ratón", u"Torche à la souris"};
++constexpr Translated MOUSE_POINTER = {u"Pointer", u"Puntero", u"Pointeur"};
++constexpr Translated MOUSE_CAMERA = {u"Camera", u"Cámara", u"Caméra"};
++constexpr Translated MOUSE_SENSITIVITY = {u"Camera sensitivity", u"Sensibilidad de la cámara",
++                                          u"Sensibilité de la caméra"};
++
++constexpr Translated LIGHTBAR = {u"Lightbar Dualsense", u"Lightbar Dualsense", u"Lightbar Dualsense"};
 +
 +constexpr Translated OUTPUT = {u"Audio output device", u"Dispositivo de salida de audio",
 +                               u"Périphérique de sortie audio"};
@@ -2149,7 +2208,11 @@ index 0000000..44c56a5
 +
 +  void AddValueRow(int row, std::function<Text()> get, std::function<void(int)> change)
 +  {
-+    const auto [left, right] = GetRowButtons(row);
++    AddValueRow(GetRowButtons(row), std::move(get), std::move(change));
++  }
++  void AddValueRow(const std::pair<Box, Box>& boxes, std::function<Text()> get, std::function<void(int)> change)
++  {
++    const auto& [left, right] = boxes;
 +    AddLabel({WINDOW_LEFT, left.y + left.height / 2 - 7, WINDOW_RIGHT - WINDOW_LEFT, 15}, std::move(get));
 +    const std::size_t minus = NewSign(left, false, [change] { change(-1); });
 +    AddRow(minus, NewSign(right, true, [change] { change(1); }));
@@ -2157,20 +2220,29 @@ index 0000000..44c56a5
 +
 +  void AddSwitchRow(int row, const Translated& name, bool GameSettings::*member)
 +  {
-+    const auto [left, right] = GetRowButtons(row);
++    AddChoiceRow(GetRowButtons(row), name, member, true, [this](bool value) {
++      return value ? m_originals.on : m_originals.off;
++    });
++  }
++
++  // The value that the button on the left gives is first.
++  void AddChoiceRow(const std::pair<Box, Box>& boxes, const Translated& name, bool GameSettings::*member,
++                    bool first, const std::function<Text(bool)>& get_word)
++  {
++    const auto& [left, right] = boxes;
 +    AddLabel({WINDOW_LEFT, left.y + left.height / 2 - 7, WINDOW_RIGHT - WINDOW_LEFT, 15},
 +             [name] { return Translate(name); });
 +    const auto button = [&](const Box& box, bool value) {
 +      return NewWord(
 +          box,
-+          [this, member, value] {
-+            const Text& word = value ? m_originals.on : m_originals.off;
++          [this, member, value, get_word] {
++            const Text word = get_word(value);
 +            return m_settings.*member == value ? u"[" + word + u"]" : word;
 +          },
 +          [this, member, value] { m_settings.*member = value; });
 +    };
-+    const std::size_t on = button(left, true);
-+    AddRow(on, button(right, false));
++    const std::size_t one = button(left, first);
++    AddRow(one, button(right, !first));
 +  }
 +
 +  static int Step(int value, int step, int minimum, int maximum)
@@ -2353,9 +2425,9 @@ index 0000000..44c56a5
 +
 +  void BuildControls()
 +  {
-+    constexpr int ROWS = 9;
++    constexpr int ROWS = 9, MOUSE_ROWS = 2;
 +    constexpr float GAP = 6, MARGIN = 3;
-+    const float step = (GetWindowHeight() - MARGIN) / ROWS;
++    const float step = (GetWindowHeight() - MARGIN) / (ROWS + MOUSE_ROWS);
 +    const float height = step - MARGIN;
 +    constexpr float WIDTH = (WINDOW_RIGHT - WINDOW_LEFT - GAP) / 2;
 +    std::array<std::size_t, 2 * ROWS> cells{};
@@ -2400,32 +2472,49 @@ index 0000000..44c56a5
 +        JoinDown(cells[ROWS + i - 1], cells[ROWS + i]);
 +      }
 +    }
++
++    m_last_row = {cells[ROWS - 1], cells[2 * ROWS - 1]};
++    const auto get_boxes = [&](int row, float width) {
++      const float y = GetWindowTop() + MARGIN + step * (ROWS + row);
++      return std::pair<Box, Box>{{WINDOW_LEFT, y, width, height}, {WINDOW_RIGHT - width, y, width, height}};
++    };
++    AddChoiceRow(get_boxes(0, 110), MOUSE_MODE, &GameSettings::mouse_camera, false,
++                 [](bool camera) { return Translate(camera ? MOUSE_CAMERA : MOUSE_POINTER); });
++    AddValueRow(
++        get_boxes(1, 80),
++        [this] { return Translate(MOUSE_SENSITIVITY) + u": " + Number(m_settings.mouse_sensitivity); },
++        [this](int way) { m_settings.mouse_sensitivity = std::clamp(m_settings.mouse_sensitivity + way, 1, 10); });
 +  }
++
++  void BuildExtras() { AddSwitchRow(0, LIGHTBAR, &GameSettings::lightbar); }
 +
 +  // The names of the tabs, in place of the title.
 +  void BuildTabs()
 +  {
-+    constexpr float FONT_SIZE = 16;
++    constexpr float FONT_SIZE = 16, LEAST_PADDING = 16;
 +    const Box& bar = m_originals.title_bar;
 +    const auto get_width = [](std::size_t i) {
 +      const Text name = Translate(TABS[i]);
 +      const auto narrow = std::ranges::count_if(name, [](char16_t c) { return c == u'I' || c == u'Í'; });
 +      return 15.f * (name.size() - narrow) + 8.f * narrow;
 +    };
-+    float padding = bar.width;
++    float names = 0;
 +    for (std::size_t i = 0; i != TABS.size(); ++i)
-+      padding -= get_width(i);
-+    padding = std::min(padding / TABS.size(), 26.f);
++      names += get_width(i);
++    // As large as they fit.
++    const float scale = std::min((bar.width - LEAST_PADDING * TABS.size()) / names, 1.f);
++    const float padding = std::min((bar.width - names * scale) / TABS.size(), 26.f);
 +    float x = bar.x;
 +    for (std::size_t i = 0; i != TABS.size(); ++i)
 +    {
-+      const float width = get_width(i) + padding;
++      const float width = get_width(i) * scale + padding;
 +      const bool active = i == m_tab;
 +      const std::size_t button = NewButton(
 +          {x, bar.y, width, bar.height}, [this, i] { m_wanted_tab = i; }, false,
 +          [&](u32 inside, Button&) {
 +            const Color color = active ? COLOR_BLUE : COLOR_PALE_BLUE;
-+            std::vector parts{NewText(inside, {0, 8, width, 25}, FONT_SIZE, ALIGN_CENTER, color, COLOR_BLACK,
++            std::vector parts{NewText(inside, {0, 8 + FONT_SIZE * (1 - scale) / 2, width, 25}, FONT_SIZE * scale,
++                                      ALIGN_CENTER, color, COLOR_BLACK,
 +                                      [i] { return Translate(TABS[i]); })};
 +            if (active)
 +            {
@@ -2511,6 +2600,9 @@ index 0000000..44c56a5
 +      break;
 +    case 3:
 +      BuildControls();
++      break;
++    case 4:
++      BuildExtras();
 +      break;
 +    default:
 +      break;
@@ -3597,10 +3689,10 @@ index 0000000..e5fa5fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/prompts.cpp b/src/runtime/prompts.cpp
 new file mode 100644
-index 0000000..9342686
+index 0000000..a3881ee
 --- /dev/null
 +++ b/src/runtime/prompts.cpp
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,294 @@
 +#include "prompts.hpp"
 +
 +#include <algorithm>
@@ -3619,12 +3711,6 @@ index 0000000..9342686
 +using namespace guest;
 +using namespace menu;
 +namespace Unified = ciface::Unified;
-+
-+// The pages that are on the screen, as a list of these: a list of pieces to draw and the number of the page.
-+constexpr u32 HUD_SHOWN_PAGES = 0x6C8;
-+constexpr u32 SHOWN_PAGE_SIZE = 0x24;
-+constexpr u32 SHOWN_PIECES = 0x08;
-+constexpr u32 SHOWN_NUMBER = 0x1C;
 +
 +constexpr u32 CLIMB_PAGE = 54;
 +constexpr u32 CLIMB_CONTAINER = 0x900AFA20;
@@ -3695,19 +3781,6 @@ index 0000000..9342686
 +// The mouse shows up, slides, waits and fades away.
 +constexpr float SLIDE_SHOW = 0.1f, SLIDE_MOVE = 0.5f, SLIDE_WAIT = 0.15f, SLIDE_FADE = 0.15f, SLIDE_TIME = 1.05f;
 +constexpr float SLIDE_HEIGHT = 56;
-+
-+// 0 if it isn't on the screen.
-+u32 FindShown(u32 hud, u32 page)
-+{
-+  const u32 end = Read(hud + HUD_SHOWN_PAGES + 4);
-+  u32 shown = Read(hud + HUD_SHOWN_PAGES);
-+  for (int i = 0; shown < end && i != 16; ++i, shown += SHOWN_PAGE_SIZE)
-+  {
-+    if (Read(shown + SHOWN_NUMBER) == page)
-+      return shown;
-+  }
-+  return 0;
-+}
 +
 +// Where a piece is: from the right and the bottom of what it's in.
 +struct Place
@@ -3950,10 +4023,10 @@ index 0000000..59db4fc
 +}  // namespace moderngekko
 diff --git a/src/runtime/shattered_memories.cpp b/src/runtime/shattered_memories.cpp
 new file mode 100644
-index 0000000..e7b1f64
+index 0000000..f4c28f2
 --- /dev/null
 +++ b/src/runtime/shattered_memories.cpp
-@@ -0,0 +1,1296 @@
+@@ -0,0 +1,1497 @@
 +// Adapts Silent Hill: Shattered Memories (R5WEA4) to gamepads and the keyboard: tells the input
 +// device what is on screen, turns the player with the right stick like the PlayStation 2 version,
 +// skips cutscenes with one button and replaces the prompts that only make sense with a Wii Remote.
@@ -3968,6 +4041,7 @@ index 0000000..e7b1f64
 +#include <cmath>
 +#include <cstdlib>
 +#include <cstdint>
++#include <cstring>
 +#include <numbers>
 +#include <optional>
 +#include <span>
@@ -4110,6 +4184,8 @@ index 0000000..e7b1f64
 +// The pause menu in a cutscene that can be skipped and in one that can't.
 +constexpr u32 PAGE_PAUSE_SKIPPABLE = 0x26;
 +constexpr u32 PAGE_PAUSE_CUTSCENE = 0x27;
++// Something that has just been found, while it's looked at closely before keeping it.
++constexpr u32 PAGE_FOUND_OBJECT = 0x34;
 +
 +// The page that the player is on, or 0.
 +u32 GetPage(u32 hud)
@@ -4144,7 +4220,8 @@ index 0000000..e7b1f64
 +    return Screen::Computer;
 +  if (cursor == CURSOR_MENU)
 +    return Screen::Menu;
-+  if (cursor == CURSOR_NONE && Read(hud + HUD_PAUSED) && Read(hud + HUD_OBJECT) == 1)
++  if (cursor == CURSOR_NONE &&
++      (FindShown(hud, PAGE_FOUND_OBJECT) || (Read(hud + HUD_PAUSED) && Read(hud + HUD_OBJECT) == 1)))
 +    return Screen::Object;
 +  if (cursor == CURSOR_NONE && GetHolders())
 +    return Screen::Struggle;
@@ -4684,6 +4761,37 @@ index 0000000..e7b1f64
 +    {0x0F18, 0x005B6489, u"\1\1 "sv, u"\1\1\3\x15 "sv, 0x900AE4B4, true},        // No
 +    {0x0BD8, 0x8F02A21F, u"\1\1\3\x8 "sv, u"\1\1\3\x16 "sv, 0},                 // Glance Behind
 +}};
++// The option that the game calls TV Phone Audio, which is about everything that the remote says. In the order of
++// TEXT_TABLES, and in the memory of the options.
++constexpr u32 OPTION_NAME = 0x93E00100;
++constexpr u32 OPTION_NAME_ENTRY = 0x7920;
++constexpr u32 OPTION_NAME_HASH = 0x9EA72929;
++// Where the page keeps its pointer to it, without the shift.
++constexpr u32 OPTION_NAME_LABEL = 0x900A9894;
++constexpr std::array<std::u16string_view, 3> OPTION_NAMES = {
++    u"\1\1Wiimote Audio through TV"sv,
++    u"\1\1Audio Wiimote en sonido TV"sv,
++    u"\1\1Son Wiimote sur la TV"sv,
++};
++// For all of it to be in a line. Its own margins are smaller, and so are the two buttons, with their words where they
++// were. Without the shift too.
++struct Measure
++{
++  u32 address, original;
++  float wanted;
++};
++constexpr std::array<Measure, 10> OPTION_NAME_ROW = {{
++    {0x900A9838, 0x43BC32B0, 306.4f},
++    {0x900A983C, 0x43BBC189, 305.5f},
++    {0x900A91CC, 0x43070000, 101.0f},
++    {0x900A8F2C, 0x43070000, 101.0f},
++    {0x900A94B8, 0x41BAB646, 48.0f},
++    {0x900A94BC, 0x41146A7F, 0.0f},
++    {0x900A95CC, 0x43070000, 101.0f},
++    {0x900A8C0C, 0x43070000, 101.0f},
++    {0x900A9718, 0x41B55604, 5.0f},
++    {0x900A971C, 0x410F9DB2, 24.4f},
++}};
 +constexpr u32 EMPTY_TEXT = NEW_TEXTS + TEXT_SIZE * u32(TEXTS.size());
 +
 +// The ones about the hand, which say to press two buttons. One is enough here.
@@ -4940,6 +5048,20 @@ index 0000000..e7b1f64
 +      Replace(text.element + shift, current, replacement);
 +    Write(entry + 4, replacement);
 +  }
++  if (Read(table->address + OPTION_NAME_ENTRY) == OPTION_NAME_HASH)
++  {
++    const std::u16string_view name = OPTION_NAMES[table - TEXT_TABLES.begin()];
++    if (GetText(OPTION_NAME) != name)
++      PutText(OPTION_NAME, name);
++    const u32 original = Read(table->address + OPTION_NAME_ENTRY + 4);
++    if (original != OPTION_NAME)
++    {
++      Replace(OPTION_NAME_LABEL + shift, original, OPTION_NAME);
++      Write(table->address + OPTION_NAME_ENTRY + 4, OPTION_NAME);
++    }
++    for (const Measure& measure : OPTION_NAME_ROW)
++      Replace(measure.address + shift, measure.original, std::bit_cast<u32>(measure.wanted));
++  }
 +  ReplaceHandTexts(table->address);
 +  ReplaceControlsPage(shift);
 +  ReplaceNameLegend(table->address, shift);
@@ -4953,6 +5075,11 @@ index 0000000..e7b1f64
 +constexpr u32 STICK_VIEW_Y = STICK_VIEW + 8;
 +constexpr u32 STICK_VIEW_TURN = STICK_VIEW + 12;
 +constexpr u32 STICK_VIEW_HEIGHT = STICK_VIEW + 16;
++// With MOUSE_VIEW in STICK_VIEW, the view turns exactly what is added to the first of each pair: 2^32 is a
++// whole turn. The second one is how much of it the game has already turned.
++constexpr u32 MOUSE_VIEW = 2;
++constexpr u32 MOUSE_VIEW_TURN = FREE_MEMORY + 0x368;
++constexpr u32 MOUSE_VIEW_HEIGHT = FREE_MEMORY + 0x374;
 +
 +// Which run of the program this memory comes from: another one, if it's from a saved state.
 +constexpr u32 RUN = FREE_MEMORY + 0x320;
@@ -4992,8 +5119,109 @@ index 0000000..e7b1f64
 +  float shortest_frame = 1.f / 60;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
++  int mouse_sensitivity = 5;
++  bool lightbar = false;
 +};
 +Picture s_picture;
++
++// What the player has out: whether the flashlight is on, and the phone, from when it's taken out to when it's put
++// away. Looking at a memento is the same for the game as putting the phone away.
++constexpr u32 PLAYER_FLASHLIGHT = 0x128C;
++constexpr u32 PLAYER_PHONE = 0x1288;
++constexpr u32 PHONE_AWAY = 0;
++constexpr u32 PHONE_GOES_AWAY = 11;
++// Its third byte is 1 while there's a lit flare in the hand: until it burns out or it's dropped.
++constexpr u32 PLAYER_FLARE = 0x1594;
++// Not 0 while the enemies are around, only in the frozen world.
++constexpr u32 ENEMIES = 0x80529EE0;
++// The place the game is in, which has the address of its name.
++constexpr u32 PLACE = 0x80529660;
++constexpr u32 PLACE_NAME = 0x94;
++constexpr u32 PLACE_NAME_LENGTH = 48;
++constexpr std::string_view FROZEN_PLACE = "Frozen";
++// The street outside the diner has a name like the frozen ones, but it isn't: it freezes further on.
++constexpr std::string_view NOT_FROZEN_PLACE = "IT_Frozen_Intersection";
++// Where the doctor is.
++constexpr std::string_view OFFICE_PLACE = "LC_Clinic";
++// Not 0 when a key of the phone was just pressed. The game doesn't clear it.
++constexpr u32 PHONE_TONE = 0x8000237C;
++// All the tones of the phone last this.
++constexpr auto TONE_LENGTH = std::chrono::milliseconds(100);
++constexpr auto LIGHT_BLINK = std::chrono::milliseconds(250);
++constexpr ciface::Unified::Light LIGHT_OFF = {0, 0, 0};
++constexpr ciface::Unified::Light LIGHT_WHITE = {255, 255, 255};
++constexpr ciface::Unified::Light LIGHT_BLUE = {0, 0, 255};
++constexpr ciface::Unified::Light LIGHT_GREEN = {0, 255, 0};
++constexpr ciface::Unified::Light LIGHT_RED = {255, 0, 0};
++// Like the lamp of the office. The green of the light bar is much brighter than it looks here.
++constexpr ciface::Unified::Light LIGHT_WARM = {200, 64, 6};
++
++std::string_view GetPlaceName()
++{
++  const u32 place = Read(PLACE);
++  const std::uint8_t* const name = place ? HostAddress(Read(place + PLACE_NAME), PLACE_NAME_LENGTH) : nullptr;
++  if (!name)
++    return {};
++  const char* const text = reinterpret_cast<const char*>(name);
++  return {text, strnlen(text, PLACE_NAME_LENGTH)};
++}
++
++// Red that never stays still, like the fire of a flare. It goes with the time and not with the frames, and
++// changes little enough times a second for a gamepad on Bluetooth.
++ciface::Unified::Light GetFire(std::chrono::steady_clock::time_point now)
++{
++  constexpr auto STEP = std::chrono::milliseconds(30);
++  constexpr u32 STEPS = 3;
++  constexpr float DARKEST = 0.2f;
++  // A random number for each few steps, and between one and the next, on the way.
++  const auto get_height = [](u32 n) {
++    n = (n ^ n >> 15) * 0x2C1B3C6D;
++    n = (n ^ n >> 12) * 0x297A2D39;
++    return float((n ^ n >> 15) & 0xFFFF) / 0xFFFF;
++  };
++  const u32 step = u32(now.time_since_epoch() / STEP);
++  const float along = float(step % STEPS) / STEPS;
++  const float height = std::lerp(get_height(step / STEPS), get_height(step / STEPS + 1), along);
++  const float level = std::lerp(DARKEST, 1.f, height);
++  // The highest flames are a bit orange.
++  return {std::uint8_t(255 * level), std::uint8_t(28 * height * height), 0};
++}
++
++// The light bar of a DualSense goes with what the player holds, and warns of who holds the player.
++ciface::Unified::Light GetLight(unsigned int holders)
++{
++  using Clock = std::chrono::steady_clock;
++  static Clock::time_point tone_end;
++  const Clock::time_point now = Clock::now();
++  if (Read(PHONE_TONE))
++  {
++    Set(PHONE_TONE, 0);
++    tone_end = now + TONE_LENGTH;
++  }
++  if (holders)
++    return now.time_since_epoch() / LIGHT_BLINK % 2 ? LIGHT_OFF : LIGHT_RED;
++  if (now < tone_end)
++    return LIGHT_GREEN;
++  if (const u32 phone = ReadPlayer(PLAYER_PHONE); phone != PHONE_AWAY && phone != PHONE_GOES_AWAY)
++    return LIGHT_BLUE;
++  if (ReadPlayer(PLAYER_FLARE) >> 8 & 0xFF)
++    return GetFire(now);
++  const std::string_view place = GetPlaceName();
++  if (place.starts_with(OFFICE_PLACE))
++    return LIGHT_WARM;
++  if (!(ReadPlayer(PLAYER_FLASHLIGHT) >> 24))
++    return LIGHT_OFF;
++  const bool frozen = Read(ENEMIES) || (place != NOT_FROZEN_PLACE && place.contains(FROZEN_PLACE));
++  return frozen ? LIGHT_BLUE : LIGHT_WHITE;
++}
++
++void UpdateLight(unsigned int holders)
++{
++  if (s_picture.lightbar)
++    ciface::Unified::SetLight(GetLight(holders));
++  else
++    ciface::Unified::SetLight({});
++}
 +
 +// Memory that tools-win/game_patches.py makes the game read. The game keeps the word after the first one.
 +constexpr u32 PLAYER_VIEW = FREE_MEMORY + 0x330;
@@ -5041,7 +5269,8 @@ index 0000000..e7b1f64
 +    const float elapsed = std::min(std::chrono::duration<float>(now - m_last_update).count(), 0.1f);
 +    m_last_update = now;
 +
-+    const auto stick = ciface::Unified::GetViewStick();
++    const auto mouse = ciface::Unified::GetMouseView();
++    const auto stick = mouse ? ciface::Unified::ViewStick{} : ciface::Unified::GetViewStick();
 +    const u32 manager = Read(CAMERA_MANAGER);
 +    const u32 special = manager ? Read(Read(manager + 0x2A0)) : 0;
 +    const u32 camera =
@@ -5052,13 +5281,16 @@ index 0000000..e7b1f64
 +      return Set(STICK_VIEW, 0);
 +
 +    // Left and down are positive.
-+    const float x = Shape(-stick->x);
++    float x = Shape(-stick->x);
 +    const float y = Shape(-stick->y);
 +    constexpr float DEADZONE = 0.25f;
-+    SetFloat(STICK_VIEW_X, std::abs(x) < DEADZONE ? 0 : x);
++    const u32 mode = mouse ? MOUSE_VIEW : 1;
++    if (mouse)
++      x = UpdateMouse(*mouse, ReadFloat(camera + 0x48), elapsed, Read(STICK_VIEW) != mode);
++    SetFloat(STICK_VIEW_X, !mouse && std::abs(x) < DEADZONE ? 0 : x);
 +    SetFloat(STICK_VIEW_Y,
 +             std::copysign(std::max(std::abs(y) - DEADZONE, 0.f) / (1 - DEADZONE), y));
-+    if (!Read(STICK_VIEW))
++    if (Read(STICK_VIEW) != mode)
 +    {
 +      // Goes on from where the camera is looking.
 +      const float angle = ReadFloat(camera + 0x88);
@@ -5066,13 +5298,48 @@ index 0000000..e7b1f64
 +      const float limit = ReadFloat(limits + (angle < 0 ? 0x24 : 0x28));
 +      SetFloat(STICK_VIEW_HEIGHT, limit > 0 ? std::clamp(angle / limit, -1.f, 1.f) : 0);
 +      SetFloat(STICK_VIEW_TURN, 0);
-+      Set(STICK_VIEW, 1);
++      Set(STICK_VIEW, mode);
 +    }
-+    UpdateLight(manager + CAMERA_FRAME, x, ReadFloat(camera + 0x48), elapsed);
++    UpdateLight(manager + CAMERA_FRAME, x, ReadFloat(camera + 0x48), elapsed, mouse ? 720 : 90);
 +  }
 +
 +private:
 +  static void SetFloat(u32 address, float value) { Set(address, std::bit_cast<u32>(value)); }
++
++  // Returns how far the right stick would be for that, for how the player moves and the flashlight.
++  float UpdateMouse(const ciface::Unified::MouseView& mouse, float width, float elapsed, bool starts)
++  {
++    if (starts)
++    {
++      // From here on, it's what moves the view.
++      m_mouse = mouse;
++      m_mouse_speed = 0;
++      Set(MOUSE_VIEW_TURN + 4, Read(MOUSE_VIEW_TURN));
++      Set(MOUSE_VIEW_HEIGHT + 4, Read(MOUSE_VIEW_HEIGHT));
++    }
++    // The same as in the PlayStation 2 version, and what is in the middle of the picture moves as much with
++    // the zoom.
++    constexpr double DEGREES_PER_PIXEL = 0.0315;
++    constexpr float HALF = std::numbers::pi_v<float> / 360;
++    const double zoom = std::min(std::tan(width * HALF) / std::tan(80 * HALF), 1.f);
++    const double scale = DEGREES_PER_PIXEL * s_picture.mouse_sensitivity * zoom;
++    const double turn = -(mouse.x - m_mouse.x) * scale;
++    const double height = (mouse.y - m_mouse.y) * scale;
++    m_mouse = mouse;
++    const auto add = [](u32 address, double degrees) {
++      Set(address, Read(address) + u32(s32(std::llround(std::clamp(degrees, -170., 170.) / 360 * 4294967296.))));
++    };
++    if (turn != 0)
++      add(MOUSE_VIEW_TURN, turn);
++    if (height != 0)
++      add(MOUSE_VIEW_HEIGHT, height);
++    constexpr float FASTEST = 126;  // Degrees per second.
++    const float speed = elapsed > 0 ? std::clamp(float(turn) / elapsed / FASTEST, -1.f, 1.f) : 0;
++    m_mouse_speed += (speed - m_mouse_speed) * (1 - std::exp(-elapsed * 45));
++    if (std::abs(m_mouse_speed) < 0.005f)
++      m_mouse_speed = 0;
++    return m_mouse_speed;
++  }
 +
 +  static float Shape(float stick)
 +  {
@@ -5089,7 +5356,7 @@ index 0000000..e7b1f64
 +  }
 +
 +  // The view would be as many degrees wide as it says if it were the one of the original game.
-+  void UpdateLight(u32 frame, float x, float width, float elapsed)
++  void UpdateLight(u32 frame, float x, float width, float elapsed, float pitch_speed)
 +  {
 +    const u32 player = ReadPlayer(PLAYER_FRAME);
 +    if (!player)
@@ -5111,7 +5378,7 @@ index 0000000..e7b1f64
 +    const float lower = ReadPlayer(PLAYER_ZOOM) >> 24 ? 0 :
 +                        view_pitch < 0          ? std::max(1 + view_pitch / 25, 0.f) :
 +                                                  1;
-+    Approach(m_pitch, view_pitch + 10 * lower, 90, 10, elapsed);
++    Approach(m_pitch, view_pitch + 10 * lower, pitch_speed, 10, elapsed);
 +    Approach(m_yaw, (30 * x - 5) * width / 80, 100, 30, elapsed);
 +
 +    const Vector facing = ReadVector(PlayerAddress(PLAYER_FACING));
@@ -5138,6 +5405,8 @@ index 0000000..e7b1f64
 +  // The flashlight, from where the player faces: left and down are positive.
 +  float m_yaw = 0;
 +  float m_pitch = 0;
++  ciface::Unified::MouseView m_mouse{};
++  float m_mouse_speed = 0;
 +};
 +}  // namespace
 +
@@ -5190,6 +5459,9 @@ index 0000000..e7b1f64
 +  s_picture.player_view = std::tan((85 + graphics.field_of_view) * HALF) / std::tan(85 * HALF);
 +  s_picture.hide_cursor_keyboard = graphics.hide_cursor_keyboard;
 +  s_picture.hide_cursor_gamepad = graphics.hide_cursor_gamepad;
++  s_picture.mouse_sensitivity = std::clamp(graphics.mouse_sensitivity, 1, 10);
++  s_picture.lightbar = graphics.lightbar;
++  ciface::Unified::SetMouseCamera(graphics.mouse_camera);
 +  s_picture.black_bars = graphics.black_bars;
 +  s_picture.shortest_frame = 1.f / std::max(graphics.fps_limit, 60);
 +  s_picture.removed_noise = u32(std::lround((100 - std::clamp(graphics.noise, 0, 100)) * 2.56f));
@@ -5206,12 +5478,14 @@ index 0000000..e7b1f64
 +  Set(FINE_POINTER, 1);
 +  Set(SHORTEST_FRAME, std::bit_cast<u32>(s_picture.shortest_frame));
 +  const u32 hud = Read(HUD_POINTER);
++  const unsigned int holders = hud ? GetHolders() : 0;
++  ciface::Unified::SetHolders(holders);
++  UpdateLight(holders);
 +  if (!hud)
 +    return false;
 +  const u32 entry = Read(hud + HUD_CURSOR);
 +  const u32 cursor = entry ? Read(entry + 4) : u32{CURSOR_NONE};
-+  ciface::Unified::SetHolders(GetHolders());
-+  ciface::Unified::SetCanGrab(cursor >= CURSOR_OPEN_HAND && cursor <= CURSOR_TWIST);
++  ciface::Unified::SetCanGrab(cursor >= CURSOR_OPEN_HAND && cursor <= CURSOR_TWIST, cursor == CURSOR_TWIST);
 +  ciface::Unified::SetScreen(GetScreen(hud, cursor, IsHandBusy(cursor, entry ? Read(entry) : 0)));
 +  ciface::Unified::SetPaused(Read(hud + HUD_PAUSED) != 0);
 +  static StickView view;
@@ -5383,7 +5657,7 @@ index 2396f01..1d842ea 100644
  
  struct Status
 diff --git a/tools/frontend_config.cpp b/tools/frontend_config.cpp
-index 03740d4..3e42b3e 100644
+index 03740d4..8e788b9 100644
 --- a/tools/frontend_config.cpp
 +++ b/tools/frontend_config.cpp
 @@ -3,6 +3,7 @@
@@ -5422,7 +5696,7 @@ index 03740d4..3e42b3e 100644
  fs::path ControllerConfigPath(const fs::path &user_directory) {
  #ifdef MODERNGEKKO_GAMECUBE_CONTROLLERS
    return user_directory / "Config" / "GCPadNew.ini";
-@@ -121,6 +143,31 @@ ConfigResult LoadConfig(const fs::path &user_directory,
+@@ -121,6 +143,40 @@ ConfigResult LoadConfig(const fs::path &user_directory,
      const std::string value = Lower(raw_value);
      if (key == "resolution")
        config.resolution = value;
@@ -5449,12 +5723,21 @@ index 03740d4..3e42b3e 100644
 +    } else if (key == "hide_cursor_gamepad") {
 +      if (!ParseBoolean(value, &config.hide_cursor_gamepad))
 +        return {.error = "hide_cursor_gamepad must be true or false"};
++    } else if (key == "mouse_camera") {
++      if (!ParseBoolean(value, &config.mouse_camera))
++        return {.error = "mouse_camera must be true or false"};
++    } else if (key == "mouse_sensitivity") {
++      if (!ParseInteger(value, 1, 10, &config.mouse_sensitivity))
++        return {.error = "mouse_sensitivity must be between 1 and 10"};
++    } else if (key == "lightbar") {
++      if (!ParseBoolean(value, &config.lightbar))
++        return {.error = "lightbar must be true or false"};
 +    } else if (key == "monitor")
 +      config.monitor = raw_value;
      else if (key == "backend" || key == "graphics_backend") {
        config.graphics_backend = NormalizeGraphicsBackend(raw_value);
        if (config.graphics_backend.empty())
-@@ -140,6 +187,19 @@ ConfigResult LoadConfig(const fs::path &user_directory,
+@@ -140,6 +196,19 @@ ConfigResult LoadConfig(const fs::path &user_directory,
      } else if (key == "fullscreen") {
        if (!ParseBoolean(value, &config.fullscreen))
          return {.error = "fullscreen must be true or false"};
@@ -5474,7 +5757,7 @@ index 03740d4..3e42b3e 100644
      } else if (key == "nickname")
        config.netplay_nickname = raw_value;
      else if (key == "address")
-@@ -182,28 +242,32 @@ ConfigResult LoadConfig(const fs::path &user_directory,
+@@ -182,28 +251,32 @@ ConfigResult LoadConfig(const fs::path &user_directory,
    if (!ValidNetplayAddress(config.netplay_address))
      return {.error = "netplay address must be an IPv4 address or hostname"};
  
@@ -5526,7 +5809,7 @@ index 03740d4..3e42b3e 100644
  }
  
  bool SaveConfig(const fs::path &user_directory, const ConfigResult &config,
-@@ -249,14 +313,28 @@ bool SaveConfig(const fs::path &user_directory, const ConfigResult &config,
+@@ -249,15 +322,32 @@ bool SaveConfig(const fs::path &user_directory, const ConfigResult &config,
      return false;
    }
    file << "# ModernGekko frontend settings\n"
@@ -5549,18 +5832,23 @@ index 03740d4..3e42b3e 100644
         << "fullscreen=" << (config.fullscreen ? "true" : "false") << '\n'
         << "show_fps_in_title=" << (config.show_fps_in_title ? "true" : "false")
         << '\n'
+-       << "[Input]\n";
 +       << "intro_nintendo=" << (config.intro_nintendo ? "true" : "false") << '\n'
 +       << "intro_warnings=" << (config.intro_warnings ? "true" : "false") << '\n'
 +       << "intro_developers=" << (config.intro_developers ? "true" : "false") << '\n'
 +       << "language=" << config.language << '\n'
-        << "[Input]\n";
++       << "[Input]\n"
++       << "mouse_camera=" << (config.mouse_camera ? "true" : "false") << '\n'
++       << "mouse_sensitivity=" << config.mouse_sensitivity << '\n'
++       << "lightbar=" << (config.lightbar ? "true" : "false") << '\n';
    for (std::size_t i = 0; i < config.controllers.size() && i < 4; ++i) {
      if (config.controllers[i].find_first_of("\r\n") != std::string::npos) {
+       if (error)
 diff --git a/tools/frontend_config.hpp b/tools/frontend_config.hpp
-index 3b18d05..7c7765e 100644
+index 3b18d05..3899ce5 100644
 --- a/tools/frontend_config.hpp
 +++ b/tools/frontend_config.hpp
-@@ -26,6 +26,22 @@ struct ConfigResult {
+@@ -26,6 +26,25 @@ struct ConfigResult {
    std::vector<std::string> controllers;
    bool show_fps_in_title = true;
    bool fullscreen = false;
@@ -5575,6 +5863,9 @@ index 3b18d05..7c7765e 100644
 +  bool black_bars = true;
 +  bool hide_cursor_keyboard = false;
 +  bool hide_cursor_gamepad = true;
++  bool mouse_camera = false;
++  int mouse_sensitivity = 5;
++  bool lightbar = false;
 +  std::string monitor;
 +  bool intro_nintendo = true;
 +  bool intro_warnings = true;
@@ -7316,15 +7607,15 @@ HcmV?d00001
 
 diff --git a/tools/moderngekko-run.rc b/tools/moderngekko-run.rc
 new file mode 100644
-index 0000000..b21c76b
+index 0000000..653be3e
 --- /dev/null
 +++ b/tools/moderngekko-run.rc
 @@ -0,0 +1,27 @@
 +// 101 is the window icon that DolphinNoGUI loads.
 +101 ICON "moderngekko-run.ico"
 +1 VERSIONINFO
-+FILEVERSION 0,9,3,0
-+PRODUCTVERSION 0,9,3,0
++FILEVERSION 0,9,4,0
++PRODUCTVERSION 0,9,4,0
 +FILEOS 0x40004
 +FILETYPE 1
 +BEGIN
@@ -7334,12 +7625,12 @@ index 0000000..b21c76b
 +    BEGIN
 +      VALUE "CompanyName", "SHSM-Wii (unofficial fan project)"
 +      VALUE "FileDescription", "Shattered Memories PC Recomp - game runtime"
-+      VALUE "FileVersion", "0.9.3"
++      VALUE "FileVersion", "0.9.4"
 +      VALUE "InternalName", "moderngekko-run"
 +      VALUE "LegalCopyright", "Free software under the GNU GPL v3. Based on ModernGekko and Dolphin Emulator."
 +      VALUE "OriginalFilename", "moderngekko-run.exe"
 +      VALUE "ProductName", "Shattered Memories PC Recomp"
-+      VALUE "ProductVersion", "0.9.3"
++      VALUE "ProductVersion", "0.9.4"
 +    END
 +  END
 +  BLOCK "VarFileInfo"
@@ -7348,10 +7639,10 @@ index 0000000..b21c76b
 +  END
 +END
 diff --git a/tools/moderngekko_run.cpp b/tools/moderngekko_run.cpp
-index d6b3569..5dc881b 100644
+index d6b3569..727e45c 100644
 --- a/tools/moderngekko_run.cpp
 +++ b/tools/moderngekko_run.cpp
-@@ -246,9 +246,23 @@ int RunMain(int argc, char **argv) {
+@@ -246,9 +246,26 @@ int RunMain(int argc, char **argv) {
      return 2;
    }
    config.graphics.internal_resolution_scale = frontend_config.dolphin_scale;
@@ -7364,6 +7655,9 @@ index d6b3569..5dc881b 100644
 +  config.graphics.black_bars = frontend_config.black_bars;
 +  config.graphics.hide_cursor_keyboard = frontend_config.hide_cursor_keyboard;
 +  config.graphics.hide_cursor_gamepad = frontend_config.hide_cursor_gamepad;
++  config.graphics.mouse_camera = frontend_config.mouse_camera;
++  config.graphics.mouse_sensitivity = frontend_config.mouse_sensitivity;
++  config.graphics.lightbar = frontend_config.lightbar;
 +  config.graphics.monitor = frontend_config.monitor;
    if (config.graphics.backend.empty())
      config.graphics.backend = frontend_config.graphics_backend;
@@ -7375,7 +7669,7 @@ index d6b3569..5dc881b 100644
    config.show_fps_in_title = frontend_config.show_fps_in_title;
    if (use_default_mods) {
      config.mod_directories.push_back(executable_directory / "Mods");
-@@ -279,7 +293,12 @@ int RunMain(int argc, char **argv) {
+@@ -279,7 +296,12 @@ int RunMain(int argc, char **argv) {
    if (dol_changed)
      std::cout << "Applied native DOL patches\n";
  #endif

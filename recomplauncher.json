@@ -143,6 +143,30 @@
       "defaults": { "Video/hide_cursor_gamepad": "true" }
     },
     {
+      "id": "mouse_mode", "label": "Mouse Flashlight", "group": "Game",
+      "help": "Pointer aims like the Wii Remote. Camera turns the view with the mouse.",
+      "choices": [
+        { "label": "Pointer", "set": { "Input/mouse_camera": "false" } },
+        { "label": "Camera", "set": { "Input/mouse_camera": "true" } }
+      ],
+      "defaults": { "Input/mouse_camera": "false" }
+    },
+    {
+      "id": "mouse_sensitivity", "label": "Camera Sensitivity", "group": "Game",
+      "help": "For the Camera mode of the mouse.",
+      "slider": { "key": "Input/mouse_sensitivity", "min": 1, "max": 10, "step": 1, "format": "%.0f" },
+      "defaults": { "Input/mouse_sensitivity": "5" }
+    },
+    {
+      "id": "lightbar", "label": "Lightbar Dualsense", "group": "Game",
+      "help": "The controller's light follows the flashlight, the phone and the monsters.",
+      "choices": [
+        { "label": "Off", "set": { "Input/lightbar": "false" } },
+        { "label": "On", "set": { "Input/lightbar": "true" } }
+      ],
+      "defaults": { "Input/lightbar": "false" }
+    },
+    {
       "id": "intros", "label": "Startup Screens", "group": "Game",
       "help": "The logos and warnings before the main menu.",
       "choices": [

@@ -21,7 +21,7 @@ use windows::{
 };
 
 /// Va aparte de la de Cargo.toml, que no admite la cuarta cifra: la de los arreglos pequeños, como en 0.9.3.1.
-const PUBLICADA: &str = "0.9.3";
+const PUBLICADA: &str = "0.9.4";
 // Las variables son solo para las pruebas: se fijan al compilar, y sin ellas no hay forma de cambiarlo.
 pub const VERSION: &str = match option_env!("SHSMRE_TEST_VERSION") { Some(v) => v, None => PUBLICADA };
 const LISTA: &str = match option_env!("SHSMRE_TEST_RELEASES") { Some(u) => u, None => "https://api.github.com/repos/Trejomonster/SHSMRe_Wii/releases?per_page=30" };

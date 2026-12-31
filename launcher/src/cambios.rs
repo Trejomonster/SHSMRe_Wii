@@ -381,6 +381,7 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
 #define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
         f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
         if (mem_read32(ctx, 0x80002300u)) {
+            if (mem_read32(ctx, 0x80002300u) == 2) PONER(12, VISTA(4));
             const f64 falta = VISTA(4) - VISTA(12), lejos = fabs(falta);
             const f64 paso = 3 * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80491B40u)) * (lejos < 1 ? 1 : lejos > 2 ? 2 : lejos);
             value = lejos <= paso ? VISTA(4) : VISTA(12) + (falta < 0 ? -paso : paso);
@@ -393,7 +394,38 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
 #define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
 #define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
         f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
-        if (mem_read32(ctx, 0x80002300u)) { value = -VISTA(8);
+        if (mem_read32(ctx, 0x80002300u)) {
+            value = -VISTA(8);
+            mem_write32(ctx, 0x80002370u, mem_read32(ctx, 0x80002368u) - mem_read32(ctx, 0x8000236Cu));
+            mem_write32(ctx, 0x8000236Cu, mem_read32(ctx, 0x80002368u));
+        }
+#undef VISTA
+#undef PONER"#),
+    (0x800615B0, "lfs     f12, 4528(r3)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (mem_read32(ctx, 0x80002300u)) {
+            const s32 giro = (s32)mem_read32(ctx, 0x80002370u);
+            mem_write32(ctx, 0x80002370u, 0);
+            if (mem_read32(ctx, 0x80002300u) == 2 && giro) {
+                const f64 c = cos(giro * (3.14159265358979323846 / 2147483648.0)), s = sin(giro * (3.14159265358979323846 / 2147483648.0));
+                // Hacia donde mira y hacia donde debe mirar.
+                for (u32 v = ctx->gpr[3] + 4768; v <= ctx->gpr[3] + 4780; v += 12) {
+                    const f64 vx = dolrecomp_f32_from_bits(mem_read32(ctx, v)), vz = dolrecomp_f32_from_bits(mem_read32(ctx, v + 8));
+                    mem_write32(ctx, v, dolrecomp_f32_to_bits(vx * c + vz * s));
+                    mem_write32(ctx, v + 8, dolrecomp_f32_to_bits(vz * c - vx * s));
+                }
+                value = 1;
+            }
+        }
+#undef VISTA
+#undef PONER"#),
+    (0x80061644, "lfs     f11, 4532(r29)", r#"f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));"#, r#"
+#define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
+#define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
+        f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
+        if (mem_read32(ctx, 0x80002300u)) { if (mem_read32(ctx, 0x80002300u) == 2) value = 0;
         }
 #undef VISTA
 #undef PONER"#),
@@ -402,10 +434,23 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
 #define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
         f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
         if (mem_read32(ctx, 0x80002300u)) {
-            f64 altura = VISTA(16) + VISTA(8) * 2 * ctx->ps[30].fpr;
+            f64 altura = VISTA(16);
+            const u32 modo = mem_read32(ctx, 0x80002300u);
+            if (modo == 2) {
+                const s32 sube = (s32)(mem_read32(ctx, 0x80002374u) - mem_read32(ctx, 0x80002378u));
+                const f64 bajo = dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[29] + 36));
+                const f64 alto = dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[29] + 40));
+                mem_write32(ctx, 0x80002378u, mem_read32(ctx, 0x80002374u));
+                if (bajo > 0 && alto > 0) {
+                    const f64 grados = altura * (altura < 0 ? bajo : alto) + sube * (180 / 2147483648.0);
+                    altura = grados / (grados < 0 ? bajo : alto);
+                }
+            } else {
+                altura += VISTA(8) * 2 * ctx->ps[30].fpr;
+            }
             altura = altura < -1 ? -1 : altura > 1 ? 1 : altura;
             PONER(16, altura);
-            mem_write32(ctx, 0x80002314u, 1);
+            mem_write32(ctx, 0x80002314u, modo);
             value = -altura;
         }
 #undef VISTA
@@ -414,7 +459,7 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
 #define VISTA(o) ((f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002300u + (o))))
 #define PONER(o, v) mem_write32(ctx, 0x80002300u + (o), dolrecomp_f32_to_bits(v))
         f64 value = dolrecomp_f32_from_bits(mem_read32(ctx, ea));
-        if (mem_read32(ctx, 0x80002300u)) { if (mem_read32(ctx, 0x80002314u)) value = 72;
+        if (mem_read32(ctx, 0x80002300u)) { if (mem_read32(ctx, 0x80002314u)) value = mem_read32(ctx, 0x80002314u) == 2 ? 1e6 : 72;
         }
 #undef VISTA
 #undef PONER"#),
@@ -561,6 +606,8 @@ pub const CODIGO: &[(u32, &str, &str, &str)] = &[
             mem_write32(ctx, 0x93E00020u, 0);
         }
         ctx->gpr[3] = ctx->gpr[15] + (u32)(s32)(7588);"#),
+    (0x800ED31C, "addi    r7, r3, 8104", r#"ctx->gpr[7] = ctx->gpr[3] + (u32)(s32)(8104);"#, r#"if (ctx->gpr[4] - 8 < 12) mem_write32(ctx, 0x8000237Cu, 1);
+        ctx->gpr[7] = ctx->gpr[3] + (u32)(s32)(8104);"#),
     (0x80115CF4, "or   r4, r28, r28", r#"ctx->gpr[4] = ctx->gpr[28] | ctx->gpr[28];"#, r#"ctx->gpr[4] = mem_read32(ctx, 0x80002380u) ? 0x80002390u : ctx->gpr[28];"#),
     (0x801F7BE0, "fcmpo   cr0, f1, f0", r#"ppc_fcmp(ctx, 0, ctx->ps[1].fpr, ctx->ps[0].fpr, true);"#, r#"if (mem_read32(ctx, 0x80002388u)) {
         const f64 alto = dolrecomp_f32_from_bits(mem_read32(ctx, 0x80002384u));
@@ -639,6 +686,10 @@ pub const ICONOS: &[&str] = &[
     "tex1_128x128_06d31e7eb210e36b_$_8@ps.png",
     "tex1_128x128_06d31e7eb210e36b_$_8@teclado.png",
     "tex1_128x128_06d31e7eb210e36b_$_8@xbox.png",
+    "tex1_128x128_28fc746934e615d7_6@nintendo.png",
+    "tex1_128x128_28fc746934e615d7_6@ps.png",
+    "tex1_128x128_28fc746934e615d7_6@teclado.png",
+    "tex1_128x128_28fc746934e615d7_6@xbox.png",
     "tex1_128x128_61977241dfbeaec8_$_8@nintendo.png",
     "tex1_128x128_61977241dfbeaec8_$_8@ps.png",
     "tex1_128x128_61977241dfbeaec8_$_8@teclado.png",
@@ -669,6 +720,10 @@ pub const ICONOS: &[&str] = &[
     "tex1_128x128_c094252068283846_$_8@nintendo.png",
     "tex1_128x128_c094252068283846_$_8@ps.png",
     "tex1_128x128_c094252068283846_$_8@xbox.png",
+    "tex1_128x128_d649797d31644357_6@nintendo.png",
+    "tex1_128x128_d649797d31644357_6@ps.png",
+    "tex1_128x128_d649797d31644357_6@teclado.png",
+    "tex1_128x128_d649797d31644357_6@xbox.png",
     "tex1_128x128_e002b78b7204d342_$_8@nintendo.png",
     "tex1_128x128_e002b78b7204d342_$_8@ps.png",
     "tex1_128x128_e002b78b7204d342_$_8@teclado.png",

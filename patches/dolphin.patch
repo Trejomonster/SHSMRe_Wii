@@ -4705,7 +4705,7 @@ index 5b0729a9eb..e08f37f202 100644
    virtual WindowSystemInfo GetWindowSystemInfo() const = 0;
  
 diff --git a/Source/Core/DolphinNoGUI/PlatformWin32.cpp b/Source/Core/DolphinNoGUI/PlatformWin32.cpp
-index 3402fdae95..362d31cef5 100644
+index 3402fdae95..98f04a6889 100644
 --- a/Source/Core/DolphinNoGUI/PlatformWin32.cpp
 +++ b/Source/Core/DolphinNoGUI/PlatformWin32.cpp
 @@ -6,8 +6,6 @@
@@ -4772,7 +4772,7 @@ index 3402fdae95..362d31cef5 100644
  
  private:
    static constexpr TCHAR WINDOW_CLASS_NAME[] = _T("DolphinNoGUI");
-@@ -61,36 +62,50 @@ private:
+@@ -61,36 +62,51 @@ private:
  
    static bool RegisterRenderWindowClass();
    bool CreateRenderWindow();
@@ -4808,6 +4808,7 @@ index 3402fdae95..362d31cef5 100644
 +  // What the mouse shows over the picture.
 +  HCURSOR m_cursor = LoadCursor(nullptr, IDC_ARROW);
 +  std::optional<POINT> m_held_pointer;
++  bool m_clipped = false;
 +  struct HostPointer
 +  {
 +    ciface::Unified::PointerImage image;
@@ -4841,7 +4842,7 @@ index 3402fdae95..362d31cef5 100644
  }
  
  bool PlatformWin32::RegisterRenderWindowClass()
-@@ -102,12 +117,14 @@ bool PlatformWin32::RegisterRenderWindowClass()
+@@ -102,12 +118,14 @@ bool PlatformWin32::RegisterRenderWindowClass()
    wc.cbClsExtra = 0;
    wc.cbWndExtra = 0;
    wc.hInstance = GetModuleHandle(nullptr);
@@ -4859,7 +4860,7 @@ index 3402fdae95..362d31cef5 100644
  
    if (!RegisterClassEx(&wc))
    {
-@@ -120,113 +137,74 @@ bool PlatformWin32::RegisterRenderWindowClass()
+@@ -120,113 +138,74 @@ bool PlatformWin32::RegisterRenderWindowClass()
  
  bool PlatformWin32::CreateRenderWindow()
  {
@@ -4882,9 +4883,7 @@ index 3402fdae95..362d31cef5 100644
  }
  
 -bool PlatformWin32::CreateMenus()
-+// The chosen monitor, or the main one if it isn't connected.
-+HMONITOR FindMonitor(const std::string& device_interface)
- {
+-{
 -  m_menu = CreateMenu();
 -  m_file_menu = CreatePopupMenu();
 -  m_load_menu = CreatePopupMenu();
@@ -4910,9 +4909,12 @@ index 3402fdae95..362d31cef5 100644
 -// Rebuilt on open rather than cached: states are written by this process while
 -// the menu is closed, and by the launcher between sessions.
 -void PlatformWin32::RefreshMenu(const HMENU menu)
--{
++// The chosen monitor, or the main one if it isn't connected.
++HMONITOR FindMonitor(const std::string& device_interface)
+ {
 -  if (menu == m_file_menu)
--  {
++  struct Search
+   {
 -    auto& system = Core::System::GetInstance();
 -    const bool paused = Core::GetState(system) == Core::State::Paused;
 -    CheckMenuItem(m_file_menu, ID_PAUSE, MF_BYCOMMAND | (paused ? MF_CHECKED : MF_UNCHECKED));
@@ -4920,7 +4922,10 @@ index 3402fdae95..362d31cef5 100644
 -  }
 -
 -  if (menu == m_view_menu)
-+  struct Search
++    std::wstring wanted;
++    HMONITOR found;
++  } search{UTF8ToWString(device_interface), nullptr};
++  if (!search.wanted.empty())
    {
 -    CheckMenuItem(m_view_menu, ID_MUTE,
 -                  MF_BYCOMMAND |
@@ -4934,31 +4939,8 @@ index 3402fdae95..362d31cef5 100644
 -    return;
 -
 -  while (DeleteMenu(m_load_menu, 0, MF_BYPOSITION))
-+    std::wstring wanted;
-+    HMONITOR found;
-+  } search{UTF8ToWString(device_interface), nullptr};
-+  if (!search.wanted.empty())
-   {
-+    EnumDisplayMonitors(
-+        nullptr, nullptr,
-+        [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
-+          auto& s = *reinterpret_cast<Search*>(data);
-+          MONITORINFOEXW info{};
-+          info.cbSize = sizeof(info);
-+          DISPLAY_DEVICEW device{};
-+          device.cb = sizeof(device);
-+          if (GetMonitorInfoW(monitor, &info))
-+          {
-+            for (DWORD i = 0; EnumDisplayDevicesW(info.szDevice, i, &device, EDD_GET_DEVICE_INTERFACE_NAME); ++i)
-+            {
-+              if (_wcsicmp(device.DeviceID, s.wanted.c_str()) == 0)
-+                s.found = monitor;
-+            }
-+          }
-+          return !s.found;
-+        },
-+        reinterpret_cast<LPARAM>(&search));
-   }
+-  {
+-  }
 -  m_load_state_paths.clear();
 -
 -  // Location, extension and order all come from State::Layout, so this menu and
@@ -4979,7 +4961,26 @@ index 3402fdae95..362d31cef5 100644
 -    AppendMenuW(m_load_menu, MF_STRING, ID_LOAD_STATE_FIRST + i,
 -                states[i].filename().wstring().c_str());
 -    m_load_state_paths.push_back(PathToString(states[i]));
--  }
++    EnumDisplayMonitors(
++        nullptr, nullptr,
++        [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
++          auto& s = *reinterpret_cast<Search*>(data);
++          MONITORINFOEXW info{};
++          info.cbSize = sizeof(info);
++          DISPLAY_DEVICEW device{};
++          device.cb = sizeof(device);
++          if (GetMonitorInfoW(monitor, &info))
++          {
++            for (DWORD i = 0; EnumDisplayDevicesW(info.szDevice, i, &device, EDD_GET_DEVICE_INTERFACE_NAME); ++i)
++            {
++              if (_wcsicmp(device.DeviceID, s.wanted.c_str()) == 0)
++                s.found = monitor;
++            }
++          }
++          return !s.found;
++        },
++        reinterpret_cast<LPARAM>(&search));
+   }
 +  return search.found ? search.found : MonitorFromPoint({}, MONITOR_DEFAULTTOPRIMARY);
  }
  
@@ -5025,7 +5026,7 @@ index 3402fdae95..362d31cef5 100644
  }
  
  void PlatformWin32::ToggleFullscreen()
-@@ -241,7 +219,6 @@ void PlatformWin32::ToggleFullscreen()
+@@ -241,7 +220,6 @@ void PlatformWin32::ToggleFullscreen()
      if (!GetMonitorInfo(MonitorFromWindow(m_hwnd, MONITOR_DEFAULTTONEAREST), &monitor))
        return;
  
@@ -5033,7 +5034,7 @@ index 3402fdae95..362d31cef5 100644
      SetWindowLong(m_hwnd, GWL_STYLE, m_windowed_style & ~WS_OVERLAPPEDWINDOW);
      SetWindowPos(m_hwnd, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
                   monitor.rcMonitor.right - monitor.rcMonitor.left,
-@@ -251,30 +228,50 @@ void PlatformWin32::ToggleFullscreen()
+@@ -251,30 +229,50 @@ void PlatformWin32::ToggleFullscreen()
      return;
    }
  
@@ -5094,7 +5095,7 @@ index 3402fdae95..362d31cef5 100644
    return true;
  }
  
-@@ -287,16 +284,60 @@ void PlatformWin32::MainLoop()
+@@ -287,16 +285,60 @@ void PlatformWin32::MainLoop()
  {
    while (IsRunning())
    {
@@ -5156,7 +5157,7 @@ index 3402fdae95..362d31cef5 100644
  WindowSystemInfo PlatformWin32::GetWindowSystemInfo() const
  {
    WindowSystemInfo wsi;
-@@ -306,21 +347,6 @@ WindowSystemInfo PlatformWin32::GetWindowSystemInfo() const
+@@ -306,21 +348,6 @@ WindowSystemInfo PlatformWin32::GetWindowSystemInfo() const
    return wsi;
  }
  
@@ -5178,7 +5179,7 @@ index 3402fdae95..362d31cef5 100644
  void PlatformWin32::ProcessEvents()
  {
    MSG msg;
-@@ -331,6 +357,153 @@ void PlatformWin32::ProcessEvents()
+@@ -331,6 +358,167 @@ void PlatformWin32::ProcessEvents()
    }
  }
  
@@ -5205,16 +5206,30 @@ index 3402fdae95..362d31cef5 100644
 +  if (photo && PhotoMode::GetPointerMode() != PhotoMode::Pointer::Shown)
 +    cursor = nullptr;
 +  // While it turns the camera it would reach the edge of the screen.
-+  if (photo && inside && PhotoMode::GetPointerMode() == PhotoMode::Pointer::Held)
++  const bool held = over_picture && mouse && !StatesWindow::IsOpen() && IsMouseHeld();
++  if (held || (photo && inside && PhotoMode::GetPointerMode() == PhotoMode::Pointer::Held))
 +  {
-+    if (!m_held_pointer)
++    if (held)
++    {
++      // From there it points at the menus and at what the hand can take.
++      RECT area = client;
++      MapWindowPoints(m_hwnd, nullptr, reinterpret_cast<POINT*>(&area), 2);
++      m_held_pointer = {(area.left + area.right) / 2, (area.top + area.bottom) / 2};
++      ClipCursor(&area);
++      m_clipped = true;
++    }
++    else if (!m_held_pointer)
++    {
 +      GetCursorPos(&m_held_pointer.emplace());
++    }
 +    SetCursorPos(m_held_pointer->x, m_held_pointer->y);
 +  }
 +  else
 +  {
 +    m_held_pointer.reset();
 +  }
++  if (!held && std::exchange(m_clipped, false))
++    ClipCursor(nullptr);
 +  if (over_picture)
 +  {
 +    cursor = nullptr;
@@ -5332,7 +5347,7 @@ index 3402fdae95..362d31cef5 100644
  LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wParam,
                                 const LPARAM lParam)
  {
-@@ -356,6 +529,12 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
+@@ -356,6 +544,12 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
    }
    break;
  
@@ -5345,7 +5360,7 @@ index 3402fdae95..362d31cef5 100644
    case WM_SIZE:
    {
      if (g_presenter)
-@@ -365,14 +544,21 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
+@@ -365,14 +559,21 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
  
    case WM_KEYDOWN:
      // Bit 30 of lParam is the previous key state: ignore auto-repeat, or holding
@@ -5371,7 +5386,7 @@ index 3402fdae95..362d31cef5 100644
        Config::SetCurrent(Config::MAIN_EMULATION_SPEED, FAST_FORWARD_SPEED);
        return 0;
      }
-@@ -381,29 +567,26 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
+@@ -381,29 +582,26 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
        platform->ToggleFullscreen();
        return 0;
      }
@@ -5410,7 +5425,7 @@ index 3402fdae95..362d31cef5 100644
      break;
  
    case WM_SYSKEYDOWN:
-@@ -414,43 +597,6 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
+@@ -414,43 +612,6 @@ LRESULT PlatformWin32::WndProc(const HWND hwnd, const UINT msg, const WPARAM wPa
      }
      return DefWindowProc(hwnd, msg, wParam, lParam);
  
@@ -5736,10 +5751,10 @@ index 0000000000..302283ac16
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
 new file mode 100644
-index 0000000000..bf4f390d94
+index 0000000000..55a6904817
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.cpp
-@@ -0,0 +1,1990 @@
+@@ -0,0 +1,2266 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "InputCommon/ControllerInterface/Unified/Unified.h"
@@ -5752,6 +5767,7 @@ index 0000000000..bf4f390d94
 +#include <cmath>
 +#include <cstdlib>
 +#include <deque>
++#include <fstream>
 +#include <mutex>
 +#include <numbers>
 +#include <random>
@@ -5761,6 +5777,8 @@ index 0000000000..bf4f390d94
 +#include <vector>
 +
 +#include <SDL3/SDL.h>
++#include <fmt/format.h>
++#include <fmt/ranges.h>
 +#ifdef _WIN32
 +#include <Windows.h>
 +#endif
@@ -5813,6 +5831,9 @@ index 0000000000..bf4f390d94
 +std::atomic<Style> s_active_style = Style::Keyboard;
 +std::atomic<Screen> s_screen = Screen::Gameplay;
 +std::atomic<unsigned int> s_holders = 0;
++// 0xRRGGBB, or NO_LIGHT.
++constexpr int NO_LIGHT = -1;
++std::atomic<int> s_light = NO_LIGHT;
 +std::atomic<Prompt> s_prompt = Prompt::None;
 +std::atomic<bool> s_pushed = false;
 +std::atomic<bool> s_tapping = false;
@@ -5822,6 +5843,10 @@ index 0000000000..bf4f390d94
 +std::atomic<float> s_aim_x = 0;
 +std::atomic<float> s_aim_y = 0;
 +std::atomic<bool> s_aiming = false;
++// The mouse turns the view too, and how far it has gone.
++std::atomic<bool> s_mouse_camera = false;
++std::atomic<double> s_mouse_view_x = 0;
++std::atomic<double> s_mouse_view_y = 0;
 +std::atomic<bool> s_turn_held = false;
 +std::atomic<bool> s_scripted = false;
 +std::atomic<unsigned int> s_scripted_buttons = 0;
@@ -6061,6 +6086,14 @@ index 0000000000..bf4f390d94
 +// What tilts an object as far as it goes, from straight.
 +constexpr float TILT_MOUSE = 450.0f;  // Pixels.
 +constexpr float TILT_KEYS = 1.2f;     // Per second.
++// The tilt that the profile takes for 1 is half a turn, and an object that is looked at goes this far.
++constexpr float TILT_OBJECT = 85.0f / 180;
++// A dial turns while the key is down, and stays as it is left. Slowly at first, to be able to stop at a
++// number of a dial, and then faster. In half turns per second, and in seconds.
++constexpr float TURN_SPEED = 0.3f;
++constexpr float TURN_SPEED_FAST = 0.75f;
++constexpr float TURN_FASTER_FROM = 0.8f;
++constexpr float TURN_FASTER_TO = 1.4f;
 +std::atomic<bool> s_virtual_mouse = false;
 +std::atomic<float> s_virtual_mouse_x = 0;
 +std::atomic<float> s_virtual_mouse_y = 0;
@@ -6075,6 +6108,7 @@ index 0000000000..bf4f390d94
 +std::mutex s_virtual_mutex;
 +std::string s_virtual_keys;
 +std::atomic<bool> s_can_grab = false;
++std::atomic<bool> s_twisting = false;
 +SDL_JoystickID s_virtual_id = 0;
 +SDL_Joystick* s_virtual_joystick = nullptr;
 +
@@ -6112,6 +6146,90 @@ index 0000000000..bf4f390d94
 +    return {0.f, 0.f};
 +  const float scale = std::min((length - STICK_DEADZONE) / (0.95f - STICK_DEADZONE), 1.f) / length;
 +  return {x * scale, y * scale};
++}
++
++// How hard each part of the gamepad vibrates.
++struct Vibration
++{
++  float left = 0;
++  float right = 0;
++  float left_trigger = 0;
++  float right_trigger = 0;
++  bool operator==(const Vibration&) const = default;
++};
++
++// An enemy that holds on is felt where it is: on its side of the gamepad, in front with taps in the triggers,
++// which are the front of the gamepad, and behind with slow and deep pulls in the grips.
++Vibration GetHoldersVibration(unsigned int holders, Clock::time_point now)
++{
++  const auto time = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
++  const auto pulse = [&](int strong, int weak, float rest) { return time % (strong + weak) < strong ? 1.f : rest; };
++  Vibration result;
++  const auto add = [&](const Vibration& other) {
++    result.left = std::max(result.left, other.left);
++    result.right = std::max(result.right, other.right);
++    result.left_trigger = std::max(result.left_trigger, other.left_trigger);
++    result.right_trigger = std::max(result.right_trigger, other.right_trigger);
++  };
++  const float side = pulse(200, 100, 0.4f);
++  if (holders & HOLDER_LEFT)
++    add({.left = side, .left_trigger = side * 0.5f});
++  if (holders & HOLDER_RIGHT)
++    add({.right = side, .right_trigger = side * 0.5f});
++  if (holders & HOLDER_FRONT)
++  {
++    const float tap = pulse(80, 80, 0);
++    add({.left = tap * 0.45f, .right = tap * 0.45f, .left_trigger = tap, .right_trigger = tap});
++  }
++  if (holders & HOLDER_BEHIND)
++  {
++    const float pull = pulse(350, 200, 0.3f);
++    add({.left = pull, .right = pull});
++  }
++  return result;
++}
++
++// The triggers of a DualSense don't vibrate as the ones of an Xbox gamepad, but they can push back at a rhythm.
++void SetTriggerEffects(SDL_Gamepad* gamepad, float left, float right)
++{
++  constexpr std::size_t RIGHT_EFFECT = 10;
++  constexpr std::size_t LEFT_EFFECT = 21;
++  constexpr Uint8 CHANGE_TRIGGERS = 0x04 | 0x08;
++  constexpr Uint8 NO_EFFECT = 0x05;
++  constexpr Uint8 VIBRATE = 0x06;
++  constexpr Uint8 FREQUENCY = 30;
++  constexpr float STRONGEST = 63;
++  std::array<Uint8, 47> state{};
++  state[0] = CHANGE_TRIGGERS;
++  const auto set = [&](std::size_t effect, float strength) {
++    state[effect] = strength > 0 ? VIBRATE : NO_EFFECT;
++    if (strength <= 0)
++      return;
++    state[effect + 1] = FREQUENCY;
++    state[effect + 2] = Uint8(std::lround(strength * STRONGEST));
++  };
++  set(RIGHT_EFFECT, right);
++  set(LEFT_EFFECT, left);
++  SDL_SendGamepadEffect(gamepad, state.data(), int(state.size()));
++}
++
++bool HasLight(SDL_Gamepad* gamepad)
++{
++  const SDL_GamepadType type = SDL_GetGamepadType(gamepad);
++  return type == SDL_GAMEPAD_TYPE_PS5 || type == SDL_GAMEPAD_TYPE_PS4;
++}
++
++// The color that SDL gives to each player.
++Light GetOwnLight(SDL_Gamepad* gamepad)
++{
++  constexpr std::array<Light, 7> COLORS = {{{0x00, 0x00, 0x40},
++                                            {0x40, 0x00, 0x00},
++                                            {0x00, 0x40, 0x00},
++                                            {0x20, 0x00, 0x20},
++                                            {0x20, 0x10, 0x00},
++                                            {0x00, 0x10, 0x10},
++                                            {0x10, 0x10, 0x10}}};
++  return COLORS[std::max(SDL_GetGamepadPlayerIndex(gamepad), 0) % COLORS.size()];
 +}
 +
 +class UnifiedDevice final : public Core::Device
@@ -6253,6 +6371,8 @@ index 0000000000..bf4f390d94
 +      SetStyle(only_style);
 +    }
 +
++    UpdateVibration(now);
++    UpdateLights();
 +    UpdateTyping(has_focus ? keys : nullptr, now);
 +    UpdateKeys();
 +    if (UpdateWindow(has_focus ? keys : nullptr, has_focus, now))
@@ -6263,10 +6383,19 @@ index 0000000000..bf4f390d94
 +        return Core::DeviceRemoval::Keep;
 +    }
 +    else if (!UpdateCapture(has_focus ? keys : nullptr))
-+      UpdateGameInputs(has_focus ? keys : nullptr, now);
++      UpdateGameInputs(has_focus ? keys : nullptr, elapsed, now);
 +    UpdateThrows(has_focus ? keyboard : nullptr, elapsed, now);
 +    UpdatePointer(keyboard, elapsed, now);
 +    return Core::DeviceRemoval::Keep;
++  }
++
++  void RestoreLights()
++  {
++    ForEachGamepad([&](const SDL::Gamepad&, SDL_Gamepad* gamepad) {
++      if (m_lit && HasLight(gamepad))
++        SetLight(gamepad, GetOwnLight(gamepad));
++    });
++    m_lit = false;
 +  }
 +
 +private:
@@ -6292,7 +6421,11 @@ index 0000000000..bf4f390d94
 +  public:
 +    explicit Motor(UnifiedDevice& device) : m_device(device) {}
 +    std::string GetName() const override { return "Motor"; }
-+    void SetState(ControlState state) override { m_device.SetRumble(float(state)); }
++    void SetState(ControlState state) override
++    {
++      m_device.m_rumble = float(state);
++      m_device.UpdateVibration(Clock::now());
++    }
 +
 +  private:
 +    UnifiedDevice& m_device;
@@ -6608,7 +6741,7 @@ index 0000000000..bf4f390d94
 +  }
 +
 +  // Turns the gamepad and the keyboard into Wii buttons.
-+  void UpdateGameInputs(const Core::Device* keyboard, Clock::time_point now)
++  void UpdateGameInputs(const Core::Device* keyboard, float elapsed, Clock::time_point now)
 +  {
 +    const auto held = [&](SDL_GamepadButton button) { return m_buttons[button] > 0.5f; };
 +    const auto key = [&](std::string_view name) {
@@ -6820,18 +6953,28 @@ index 0000000000..bf4f390d94
 +    // Turns what is held.
 +    if (hand)
 +    {
-+      m_tilt_x = m_click_grabs ? float(key(TURN_RIGHT)) - float(key(TURN_LEFT)) :
-+                 m_pad_grabs   ? float(held(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) -
-+                                   float(held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) :
-+                                 0.f;
-+      m_tilt_y = m_click_grabs ? walk_y : 0.f;
++      const float turn = m_click_grabs ? float(key(TURN_RIGHT)) - float(key(TURN_LEFT)) :
++                         m_pad_grabs   ? float(held(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) -
++                                           float(held(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) :
++                                         0.f;
++      // It can go all the way round.
++      m_turn_time = turn != 0 ? m_turn_time + elapsed : 0.f;
++      const float faster =
++          std::clamp((m_turn_time - TURN_FASTER_FROM) / (TURN_FASTER_TO - TURN_FASTER_FROM), 0.f, 1.f);
++      const float speed = std::lerp(TURN_SPEED, TURN_SPEED_FAST, faster);
++      // A dial has to stop at a number, and it can go all the way round. The rest only leans to a side.
++      const bool grabs = m_click_grabs || m_pad_grabs;
++      m_turn = grabs && s_twisting ? std::remainder(m_turn + turn * speed * elapsed, 2.f) : 0.f;
++      m_tilt_x = s_twisting ? m_turn : turn * TILT_OBJECT;
++      m_tilt_y = m_click_grabs ? walk_y * TILT_OBJECT : 0.f;
 +    }
 +    else if (screen != Screen::Object)
 +    {
 +      const bool grabs = (action(KEY_ACTION) || click) && (action(KEY_ZOOM) || (!typing && key("Click 1")));
 +      const bool pad_grabs =
 +          held(SDL_GAMEPAD_BUTTON_SOUTH) && m_axes[SDL_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.4f;
-+      m_tilt_x = grabs ? walk_x : pad_grabs ? m_axes[SDL_GAMEPAD_AXIS_LEFTX].load() : 0.f;
++      m_turn = 0;
++      m_tilt_x = TILT_OBJECT * (grabs ? walk_x : pad_grabs ? m_axes[SDL_GAMEPAD_AXIS_LEFTX].load() : 0.f);
 +      m_tilt_y = 0.f;
 +    }
 +
@@ -6977,8 +7120,8 @@ index 0000000000..bf4f390d94
 +      m_object_tilt = {};
 +    for (std::size_t i = 0; i != move.size(); ++i)
 +      m_object_tilt[i] = std::clamp(m_object_tilt[i] + move[i], -1.f, 1.f);
-+    m_tilt_x = std::clamp(m_object_tilt[0] + stick[0], -1.f, 1.f);
-+    m_tilt_y = std::clamp(m_object_tilt[1] + stick[1], -1.f, 1.f);
++    m_tilt_x = TILT_OBJECT * std::clamp(m_object_tilt[0] + stick[0], -1.f, 1.f);
++    m_tilt_y = TILT_OBJECT * std::clamp(m_object_tilt[1] + stick[1], -1.f, 1.f);
 +  }
 +
 +  // Down is only the hand coming back for the next push.
@@ -7019,6 +7162,11 @@ index 0000000000..bf4f390d94
 +    {
 +      mouse = {s_virtual_mouse_x * VIRTUAL_MOUSE_SPEED * elapsed,
 +               s_virtual_mouse_y * VIRTUAL_MOUSE_SPEED * elapsed};
++    }
++    if (IsMouseHeld())
++    {
++      s_mouse_view_x += mouse[0];
++      s_mouse_view_y += mouse[1];
 +    }
 +    UpdateTilt(mouse, elapsed);
 +    UpdatePush(mouse, now);
@@ -7139,6 +7287,12 @@ index 0000000000..bf4f390d94
 +        y = 1;
 +      aiming = false;
 +    }
++    else if (IsMouseHeld())
++    {
++      // The pointer goes along with the flashlight.
++      x = s_aim_x;
++      y = s_aim_y;
++    }
 +    else if (s_active_style == Style::Keyboard)
 +    {
 +      if (keyboard)
@@ -7211,7 +7365,8 @@ index 0000000000..bf4f390d94
 +    s_turn_held = turn_held;
 +  }
 +
-+  void SetRumble(float state)
++  template <typename Function>
++  void ForEachGamepad(Function function)
 +  {
 +    const std::lock_guard lock(g_controller_interface.GetDevicesMutex());
 +    for (const auto& device : g_controller_interface.GetAllDevices())
@@ -7219,13 +7374,75 @@ index 0000000000..bf4f390d94
 +      if (device->GetSource() != "SDL")
 +        continue;
 +      const auto* const sdl_device = static_cast<const SDL::Gamepad*>(device.get());
-+      const bool active = s_active_style != Style::Keyboard &&
-+                          sdl_device->GetSDLInstanceID() == m_active_gamepad;
-+      if (Core::Device::Output* const motor = device->FindOutput("Motor"))
-+        motor->SetState(active ? state : 0);
++      SDL_Gamepad* const gamepad = sdl_device->GetSDLGamepad();
++      if (!gamepad || (IsVirtualInputOnly() && !SDL_IsJoystickVirtual(sdl_device->GetSDLInstanceID())))
++        continue;
++      function(*sdl_device, gamepad);
 +    }
 +  }
 +
++  // Only the gamepad in use vibrates.
++  void UpdateVibration(Clock::time_point now)
++  {
++    const unsigned int holders = s_paused || s_window_open ? 0 : s_holders.load();
++    const float rumble = m_rumble;
++    const Vibration wanted = holders ? GetHoldersVibration(holders, now) : Vibration{.left = rumble, .right = rumble};
++    const SDL_JoystickID active = s_active_style != Style::Keyboard ? m_active_gamepad.load() : 0;
++    const std::lock_guard lock(g_controller_interface.GetDevicesMutex());
++    if (wanted == m_vibration && active == m_vibrating_gamepad)
++      return;
++    m_vibration = wanted;
++    m_vibrating_gamepad = active;
++    ForEachGamepad([&](const SDL::Gamepad& device, SDL_Gamepad* gamepad) {
++      const Vibration vibration = device.GetSDLInstanceID() == active ? wanted : Vibration{};
++      const auto set = [&](const char* name, float state) {
++        Core::Device::Output* const output = device.FindOutput(name);
++        if (output)
++          output->SetState(state);
++        return output != nullptr;
++      };
++      set("Motor L", vibration.left);
++      set("Motor R", vibration.right);
++      const bool has_triggers = set("Trigger L", vibration.left_trigger);
++      set("Trigger R", vibration.right_trigger);
++      if (has_triggers || SDL_GetGamepadType(gamepad) != SDL_GAMEPAD_TYPE_PS5)
++        return;
++      const std::pair triggers{vibration.left_trigger, vibration.right_trigger};
++      auto& last = m_trigger_effects[device.GetSDLInstanceID()];
++      if (std::exchange(last, triggers) != triggers)
++        SetTriggerEffects(gamepad, triggers.first, triggers.second);
++    });
++  }
++
++  static void SetLight(SDL_Gamepad* gamepad, Light light)
++  {
++    SDL_SetGamepadLED(gamepad, light.red, light.green, light.blue);
++  }
++
++  // Of all of them, because one can be connected while playing with the mouse. SDL sends only the changes, and
++  // the last one again from time to time.
++  void UpdateLights()
++  {
++    const int color = s_light;
++    if (color == NO_LIGHT)
++    {
++      if (m_lit)
++        RestoreLights();
++      return;
++    }
++    m_lit = true;
++    ForEachGamepad([&](const SDL::Gamepad&, SDL_Gamepad* gamepad) {
++      if (HasLight(gamepad))
++        SetLight(gamepad, {Uint8(color >> 16), Uint8(color >> 8), Uint8(color)});
++    });
++  }
++
++  // What the game asks for.
++  std::atomic<float> m_rumble = 0;
++  Vibration m_vibration;
++  SDL_JoystickID m_vibrating_gamepad = 0;
++  std::unordered_map<SDL_JoystickID, std::pair<float, float>> m_trigger_effects;
++  bool m_lit = false;
 +  std::array<std::atomic<float>, BUTTON_COUNT> m_buttons{};
 +  std::array<std::atomic<float>, AXIS_COUNT> m_axes{};
 +  std::atomic<float> m_pointer_x = 0;
@@ -7258,6 +7475,8 @@ index 0000000000..bf4f390d94
 +  std::atomic<float> m_walk_y = 0;
 +  bool m_click_grabs = false;
 +  bool m_pad_grabs = false;
++  float m_turn = 0;
++  float m_turn_time = 0;
 +  std::atomic<float> m_tilt_x = 0;
 +  std::atomic<float> m_tilt_y = 0;
 +  // The writing keys, the numeric pad's, and then the others.
@@ -7336,6 +7555,17 @@ index 0000000000..bf4f390d94
 +};
 +}  // namespace
 +
++void RestoreLights()
++{
++  SetLight({});
++  const std::lock_guard lock(g_controller_interface.GetDevicesMutex());
++  for (const auto& device : g_controller_interface.GetAllDevices())
++  {
++    if (device->GetSource() == DEVICE_SOURCE && device->GetName() == DEVICE_NAME)
++      static_cast<UnifiedDevice*>(device.get())->RestoreLights();
++  }
++}
++
 +std::unique_ptr<ciface::InputBackend> CreateInputBackend(ControllerInterface* controller_interface)
 +{
 +  return std::make_unique<InputBackend>(controller_interface);
@@ -7398,6 +7628,11 @@ index 0000000000..bf4f390d94
 +  s_holders = sides;
 +}
 +
++void SetLight(std::optional<Light> light)
++{
++  s_light = light ? light->red << 16 | light->green << 8 | light->blue : NO_LIGHT;
++}
++
 +void SetPrompt(Prompt prompt)
 +{
 +  s_prompt = prompt;
@@ -7413,9 +7648,10 @@ index 0000000000..bf4f390d94
 +  return s_pushed.exchange(false);
 +}
 +
-+void SetCanGrab(bool can_grab)
++void SetCanGrab(bool can_grab, bool twisting)
 +{
 +  s_can_grab = can_grab;
++  s_twisting = twisting;
 +}
 +
 +void SetScreen(Screen screen)
@@ -7431,6 +7667,24 @@ index 0000000000..bf4f390d94
 +  if (s_screen != Screen::Gameplay || s_scripted)
 +    return ViewStick{0, 0};
 +  return ViewStick{s_view_x, s_view_y};
++}
++
++void SetMouseCamera(bool enabled)
++{
++  s_mouse_camera = enabled;
++}
++
++std::optional<MouseView> GetMouseView()
++{
++  if (!s_mouse_camera || s_active_style != Style::Keyboard || s_screen == Screen::Look)
++    return std::nullopt;
++  return MouseView{s_mouse_view_x, s_mouse_view_y};
++}
++
++bool IsMouseHeld()
++{
++  return s_mouse_camera && s_active_style == Style::Keyboard && s_screen == Screen::Gameplay && s_aiming &&
++         !s_paused && !s_scripted;
 +}
 +
 +void SetAim(float x, float y)
@@ -7664,6 +7918,20 @@ index 0000000000..bf4f390d94
 +  s_skippable = skippable;
 +}
 +
++// What a gamepad of the tests is told to do, to check it without a real one.
++static void WriteVirtualFeedback(const std::string& text)
++{
++  static const char* const path = std::getenv("MODERNGEKKO_VIRTUAL_FEEDBACK");
++  static std::mutex mutex;
++  if (!path)
++    return;
++  const std::lock_guard lock(mutex);
++  std::ofstream(path, std::ios::app) << std::chrono::duration_cast<std::chrono::milliseconds>(
++                                            std::chrono::system_clock::now().time_since_epoch())
++                                            .count()
++                                     << ' ' << text << '\n';
++}
++
 +bool SetVirtualGamepad(std::string_view kind)
 +{
 +  const std::lock_guard lock(s_virtual_mutex);
@@ -7704,6 +7972,29 @@ index 0000000000..bf4f390d94
 +  {
 +    return false;
 +  }
++  desc.Rumble = [](void*, Uint16 low, Uint16 high) {
++    WriteVirtualFeedback(fmt::format("motors {} {}", low, high));
++    return true;
++  };
++  if (kind == "xbox")
++  {
++    desc.RumbleTriggers = [](void*, Uint16 left, Uint16 right) {
++      WriteVirtualFeedback(fmt::format("triggers {} {}", left, right));
++      return true;
++    };
++  }
++  if (kind == "ps")
++  {
++    desc.SetLED = [](void*, Uint8 red, Uint8 green, Uint8 blue) {
++      WriteVirtualFeedback(fmt::format("light {} {} {}", red, green, blue));
++      return true;
++    };
++    desc.SendEffect = [](void*, const void* data, int size) {
++      const auto* const bytes = static_cast<const Uint8*>(data);
++      WriteVirtualFeedback(fmt::format("effect {:02x}", fmt::join(bytes, bytes + size, "")));
++      return true;
++    };
++  }
 +  s_virtual_id = SDL_AttachVirtualJoystick(&desc);
 +  s_virtual_joystick = s_virtual_id ? SDL_OpenJoystick(s_virtual_id) : nullptr;
 +  if (!s_virtual_joystick)
@@ -7732,10 +8023,10 @@ index 0000000000..bf4f390d94
 +}  // namespace ciface::Unified
 diff --git a/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
 new file mode 100644
-index 0000000000..ad8ff4f126
+index 0000000000..99ede4d846
 --- /dev/null
 +++ b/Source/Core/InputCommon/ControllerInterface/Unified/Unified.h
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,267 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#pragma once
@@ -7808,6 +8099,17 @@ index 0000000000..ad8ff4f126
 +  HOLDER_RIGHT = 1 << 3,
 +};
 +void SetHolders(unsigned int sides);
++// The color of the light bar of the gamepads that have one. Without it, the one they have by themselves.
++struct Light
++{
++  unsigned char red;
++  unsigned char green;
++  unsigned char blue;
++  bool operator==(const Light&) const = default;
++};
++void SetLight(std::optional<Light> light);
++// Gives the gamepads their own color back, before they are closed.
++void RestoreLights();
 +// What the game wants the Wii Remote and the Nunchuk to be waved for.
 +enum class Prompt
 +{
@@ -7831,7 +8133,7 @@ index 0000000000..ad8ff4f126
 +bool TakePush();
 +void SetScreen(Screen screen);
 +// Whether the hand is on something that it can hold, or already holds it.
-+void SetCanGrab(bool can_grab);
++void SetCanGrab(bool can_grab, bool twisting);
 +// The right stick, as far as it turns the player: right and up are positive. Nothing when the pointer
 +// does it.
 +struct ViewStick
@@ -7839,6 +8141,16 @@ index 0000000000..ad8ff4f126
 +  float x, y;
 +};
 +std::optional<ViewStick> GetViewStick();
++// Whether the mouse turns the player as well, instead of pointing.
++void SetMouseCamera(bool enabled);
++// How far it has moved while it does, in pixels: right and down are positive. Nothing when it points.
++struct MouseView
++{
++  double x, y;
++};
++std::optional<MouseView> GetMouseView();
++// The mouse isn't pointing anywhere, so its cursor has to stay in the middle of the picture.
++bool IsMouseHeld();
 +// Where the pointer is while the stick turns the player, from -1 to 1. Right and up are positive.
 +void SetAim(float x, float y);
 +// The stick moves the pointer instead.
@@ -9928,10 +10240,10 @@ index 0000000000..efe1506224
 +}  // namespace PerformancePanel
 diff --git a/Source/Core/VideoCommon/PhotoMode.cpp b/Source/Core/VideoCommon/PhotoMode.cpp
 new file mode 100644
-index 0000000000..b2a723aadd
+index 0000000000..a75e99112e
 --- /dev/null
 +++ b/Source/Core/VideoCommon/PhotoMode.cpp
-@@ -0,0 +1,1635 @@
+@@ -0,0 +1,1629 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +
 +#include "VideoCommon/PhotoMode.h"
@@ -10201,7 +10513,6 @@ index 0000000000..b2a723aadd
 +}
 +
 +std::array<float, OPTION_COUNT> s_values{};
-+bool s_values_ready = false;
 +int s_tab = 0;
 +int s_option = ANGLE;
 +
@@ -10217,7 +10528,6 @@ index 0000000000..b2a723aadd
 +{
 +  for (int i = 0; i != OPTION_COUNT; ++i)
 +    s_values[i] = GetOptions()[i].initial;
-+  s_values_ready = true;
 +}
 +
 +// ---- The camera ----
@@ -11394,8 +11704,8 @@ index 0000000000..b2a723aadd
 +{
 +  if (s_open)
 +    return;
-+  if (!s_values_ready)
-+    ResetOptions();
++  // Every visit starts afresh: nothing stays from the one before.
++  ResetOptions();
 +  s_first_pose = GetPose(view);
 +  s_first_roll = GetRoll(view) * 180 / PI;
 +  s_first_lens = std::clamp(HALF_SENSOR / std::max(view.half_height, 0.01f), GetOptions()[LENS].minimum,
@@ -11403,10 +11713,6 @@ index 0000000000..b2a723aadd
 +  s_subject_is_there = subject && IsThere(*subject, s_first_pose);
 +  s_subject = s_subject_is_there ? *subject : GetWhatIsSeen(s_first_pose);
 +  ResetCamera();
-+  // The look of the photos stays from one time to another, but not what is in them.
-+  s_values[HIDE_SUBJECT] = 0;
-+  s_values[HIDE_OTHERS] = 0;
-+  s_values[FLASHLIGHT] = 1;
 +  s_tab = 0;
 +  s_option = ANGLE;
 +  s_hidden = s_leaving = s_shoot = s_has_depth = false;
@@ -12114,7 +12420,7 @@ index 91ba870967..3f682c8d7c 100644
    // Returns true the contents have changed since last time
 diff --git a/Source/Core/VideoCommon/StatesWindow.cpp b/Source/Core/VideoCommon/StatesWindow.cpp
 new file mode 100644
-index 0000000000..f8e32f57bb
+index 0000000000..20878de65f
 --- /dev/null
 +++ b/Source/Core/VideoCommon/StatesWindow.cpp
 @@ -0,0 +1,848 @@
@@ -12179,7 +12485,7 @@ index 0000000000..f8e32f57bb
 +using Clock = std::chrono::steady_clock;
 +namespace fs = std::filesystem;
 +
-+constexpr int COLUMNS = 5, ROWS = 2, PAGES = 2;
++constexpr int COLUMNS = 5, ROWS = 2, PAGES = 5;
 +constexpr int PER_PAGE = COLUMNS * ROWS;
 +constexpr int LIMIT = PER_PAGE * PAGES;
 +constexpr int PICTURE_HEIGHT = 360;
@@ -12999,7 +13305,7 @@ index 0000000000..096a2b814f
 +void Shutdown();
 +}  // namespace StatesWindow
 diff --git a/Source/Core/VideoCommon/TextureCacheBase.cpp b/Source/Core/VideoCommon/TextureCacheBase.cpp
-index c5d6096391..ee33492b27 100644
+index c5d6096391..d9addcc839 100644
 --- a/Source/Core/VideoCommon/TextureCacheBase.cpp
 +++ b/Source/Core/VideoCommon/TextureCacheBase.cpp
 @@ -45,6 +45,7 @@
@@ -13471,7 +13777,7 @@ index c5d6096391..ee33492b27 100644
    // Emulation methods:
    //
    // - EFB to RAM:
-@@ -2205,15 +2288,31 @@ void TextureCacheBase::CopyRenderTargetToTexture(
+@@ -2205,15 +2288,37 @@ void TextureCacheBase::CopyRenderTargetToTexture(
    u32 scaled_tex_w = g_framebuffer_manager->EFBToScaledX(width);
    u32 scaled_tex_h = g_framebuffer_manager->EFBToScaledY(height);
  
@@ -13500,13 +13806,19 @@ index c5d6096391..ee33492b27 100644
 +      (is_depth_copy || tex_w * tex_h <= static_cast<u32>(g_ActiveConfig.iEFBCopyToRamMaxTexels)))
 +    copy_to_ram = true;
 +
++  // The photos of its phone, and their small version for the gallery: it reads them to save them. Other
++  // things of these colors are copied there every frame, but only to be drawn.
++  const bool is_photo = (tex_w == 320 && tex_h == 240) || (tex_w == 36 && tex_h == 20);
++  if (!is_xfb_copy && !is_depth_copy && is_photo && dstAddr >= 0x10000000 && dstFormat == EFBCopyFormat::RGBA8)
++    copy_to_ram = true;
++
 +  if (!is_xfb_copy &&
 +      (!g_ActiveConfig.bCopyEFBScaled ||
 +       (!is_mirror && tex_w * tex_h <= static_cast<u32>(g_ActiveConfig.iEFBCopyNativeMaxTexels))))
    {
      // No upscaling
      scaled_tex_w = tex_w;
-@@ -2278,6 +2377,9 @@ void TextureCacheBase::CopyRenderTargetToTexture(
+@@ -2278,6 +2383,9 @@ void TextureCacheBase::CopyRenderTargetToTexture(
      }
    }
  
@@ -13516,7 +13828,7 @@ index c5d6096391..ee33492b27 100644
    if (dstStride < bytes_per_row)
    {
      // This kind of efb copy results in a scrambled image.
-@@ -2387,6 +2489,15 @@ void TextureCacheBase::CopyRenderTargetToTexture(
+@@ -2387,6 +2495,15 @@ void TextureCacheBase::CopyRenderTargetToTexture(
  
    if (copy_to_ram)
    {
@@ -13532,7 +13844,7 @@ index c5d6096391..ee33492b27 100644
      const std::array<u32, 3> coefficients = GetRAMCopyFilterCoefficients(filter_coefficients);
      PixelFormat srcFormat = bpmem.zcontrol.pixel_format;
      EFBCopyParams format(srcFormat, dstFormat, is_depth_copy, isIntensity,
-@@ -2412,6 +2523,7 @@ void TextureCacheBase::CopyRenderTargetToTexture(
+@@ -2412,6 +2529,7 @@ void TextureCacheBase::CopyRenderTargetToTexture(
          entry->pending_efb_copy = std::move(staging_texture);
          entry->pending_efb_copy_width = bytes_per_row / sizeof(u32);
          entry->pending_efb_copy_height = num_blocks_y;
@@ -13540,7 +13852,7 @@ index c5d6096391..ee33492b27 100644
          m_pending_efb_copies.push_back(entry);
        }
      }
-@@ -2523,6 +2635,46 @@ void TextureCacheBase::FlushEFBCopies()
+@@ -2523,6 +2641,46 @@ void TextureCacheBase::FlushEFBCopies()
    m_pending_efb_copies.clear();
  }
  
@@ -13587,7 +13899,7 @@ index c5d6096391..ee33492b27 100644
  void TextureCacheBase::FlushStaleBinds()
  {
    for (u32 i = 0; i < m_bound_textures.size(); i++)
-@@ -2542,6 +2694,7 @@ void TextureCacheBase::WriteEFBCopyToRAM(u8* dst_ptr, u32 width, u32 height, u32
+@@ -2542,6 +2700,7 @@ void TextureCacheBase::WriteEFBCopyToRAM(u8* dst_ptr, u32 width, u32 height, u32
  
  void TextureCacheBase::FlushEFBCopy(TCacheEntry* entry)
  {
@@ -13595,7 +13907,7 @@ index c5d6096391..ee33492b27 100644
    const u32 covered_range = entry->pending_efb_copy_height * entry->memory_stride;
  
    // Copy from texture -> guest memory.
-@@ -2796,6 +2949,7 @@ TextureCacheBase::InvalidateTexture(TexAddrCache::iterator iter, bool discard_pe
+@@ -2796,6 +2955,7 @@ TextureCacheBase::InvalidateTexture(TexAddrCache::iterator iter, bool discard_pe
      }
    }
    entry->invalidated = true;

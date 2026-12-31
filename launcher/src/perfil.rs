@@ -138,13 +138,13 @@ const INTROS: [&str; 3] = ["intro_nintendo", "intro_warnings", "intro_developers
 
 /// Los ajustes que van en una barra, con su clave en config.ini o, los volumenes, en Dolphin.ini.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Barra { Escala, Fps, Fov, Estatica, Volumen, VolumenMando, GananciaMando }
+pub enum Barra { Escala, Fps, Fov, Estatica, Volumen, VolumenMando, GananciaMando, Sensibilidad }
 impl Barra {
     /// Minimo, maximo, paso y valor de fabrica.
     pub const fn limites(self) -> (i32, i32, i32, i32) {
-        match self { Barra::Escala => (50, 200, 5, 100), Barra::Fps => (60, 240, 1, 60), Barra::Fov => (-20, 40, 1, 0), Barra::Estatica | Barra::Volumen | Barra::VolumenMando => (0, 100, 1, 100), Barra::GananciaMando => (0, 800, 25, 0) }
+        match self { Barra::Escala => (50, 200, 5, 100), Barra::Fps => (60, 240, 1, 60), Barra::Fov => (-20, 40, 1, 0), Barra::Estatica | Barra::Volumen | Barra::VolumenMando => (0, 100, 1, 100), Barra::GananciaMando => (0, 800, 25, 0), Barra::Sensibilidad => (1, 10, 1, 5) }
     }
-    const fn clave(self) -> &'static str { match self { Barra::Escala => "render_scale", Barra::Fps => "fps_limit", Barra::Fov => "fov", Barra::Estatica => "static", Barra::Volumen => "Volume", Barra::VolumenMando => "WiimoteVolume", Barra::GananciaMando => "WiimoteGain" } }
+    const fn clave(self) -> &'static str { match self { Barra::Escala => "render_scale", Barra::Fps => "fps_limit", Barra::Fov => "fov", Barra::Estatica => "static", Barra::Volumen => "Volume", Barra::VolumenMando => "WiimoteVolume", Barra::Sensibilidad => "mouse_sensitivity", Barra::GananciaMando => "WiimoteGain" } }
     /// El valor permitido mas cercano.
     pub fn encajar(self, v: f32) -> i32 {
         let (a, b, paso, _) = self.limites();
@@ -176,6 +176,11 @@ pub struct Ajustes {
     /// El circulo con Harry (y el ojo en primera persona): con teclado y raton, y con mando.
     pub ocultar_raton: bool,
     pub ocultar_mando: bool,
+    /// La linterna con el raton: con el puntero, como el mando de Wii, o girando la camara, y a que velocidad.
+    pub raton_camara: bool,
+    pub sensibilidad: i32,
+    /// La luz del DualSense segun lo que pasa en el juego.
+    pub luz: bool,
     /// Por donde suena el juego. Sin id, por la de Windows.
     pub salida: Eleccion,
     /// Y lo que en la consola sonaba por el mando de Wii.
@@ -194,11 +199,11 @@ impl Ajustes {
     /// Como viene de fabrica, con la forma del monitor principal.
     pub fn nuevos(l: &[Monitor]) -> Self {
         let forma = pantalla::forma_auto(pantalla::elegido(l, ""));
-        Ajustes { monitor: String::new(), forma, resolucion: None, escala: 100, fps: 60, fov: 0, estatica: 100, completa: false, vsync: false, filtro: true, suavizado: false, barras: true, ocultar_raton: false, ocultar_mando: true, salida: Eleccion::default(), salida_mando: Eleccion::default(), volumen: 100, volumen_mando: 100, ganancia_mando: 0, nieve: true, consola: false, intros: [true; 3], teclas: Teclas::default() }
+        Ajustes { monitor: String::new(), forma, resolucion: None, escala: 100, fps: 60, fov: 0, estatica: 100, completa: false, vsync: false, filtro: true, suavizado: false, barras: true, ocultar_raton: false, ocultar_mando: true, raton_camara: false, sensibilidad: 5, luz: false, salida: Eleccion::default(), salida_mando: Eleccion::default(), volumen: 100, volumen_mando: 100, ganancia_mando: 0, nieve: true, consola: false, intros: [true; 3], teclas: Teclas::default() }
     }
 
-    pub fn barra(&self, b: Barra) -> i32 { match b { Barra::Escala => self.escala, Barra::Fps => self.fps, Barra::Fov => self.fov, Barra::Estatica => self.estatica, Barra::Volumen => self.volumen, Barra::VolumenMando => self.volumen_mando, Barra::GananciaMando => self.ganancia_mando } }
-    pub fn poner_barra(&mut self, b: Barra, v: i32) { *match b { Barra::Escala => &mut self.escala, Barra::Fps => &mut self.fps, Barra::Fov => &mut self.fov, Barra::Estatica => &mut self.estatica, Barra::Volumen => &mut self.volumen, Barra::VolumenMando => &mut self.volumen_mando, Barra::GananciaMando => &mut self.ganancia_mando } = v; }
+    pub fn barra(&self, b: Barra) -> i32 { match b { Barra::Escala => self.escala, Barra::Fps => self.fps, Barra::Fov => self.fov, Barra::Estatica => self.estatica, Barra::Volumen => self.volumen, Barra::VolumenMando => self.volumen_mando, Barra::GananciaMando => self.ganancia_mando, Barra::Sensibilidad => self.sensibilidad } }
+    pub fn poner_barra(&mut self, b: Barra, v: i32) { *match b { Barra::Escala => &mut self.escala, Barra::Fps => &mut self.fps, Barra::Fov => &mut self.fov, Barra::Estatica => &mut self.estatica, Barra::Volumen => &mut self.volumen, Barra::VolumenMando => &mut self.volumen_mando, Barra::GananciaMando => &mut self.ganancia_mando, Barra::Sensibilidad => &mut self.sensibilidad } = v; }
 
     /// La resolucion que tendra el juego.
     pub fn imagen(&self, l: &[Monitor]) -> Tamano { self.resolucion.unwrap_or_else(|| pantalla::auto(self.forma, pantalla::elegido(l, &self.monitor))) }
@@ -259,6 +264,9 @@ impl Ajustes {
             suavizado: valor(g, "Settings", "MSAA").and_then(|v| v.parse::<u32>().ok()).map_or(d.suavizado, |v| v > 1),
             ocultar_raton: si(v("hide_cursor_keyboard"), d.ocultar_raton),
             ocultar_mando: si(v("hide_cursor_gamepad"), d.ocultar_mando),
+            raton_camara: si(valor(c, "Input", "mouse_camera"), d.raton_camara),
+            sensibilidad: valor(c, "Input", Barra::Sensibilidad.clave()).and_then(|v| v.parse::<f32>().ok()).map_or(d.sensibilidad, |v| Barra::Sensibilidad.encajar(v)),
+            luz: si(valor(c, "Input", "lightbar"), d.luz),
             salida: eleccion("OutputDevice", "OutputDeviceName"),
             salida_mando: eleccion("WiimoteDevice", "WiimoteDeviceName"),
             volumen: volumen(Barra::Volumen),
@@ -278,6 +286,7 @@ impl Ajustes {
         let mut c = poner(viejo, "Video", "=", &[("resolution", &format!("{w}x{h}")), ("backend", "Vulkan"), ("fullscreen", texto(self.completa)), ("aspect", FORMAS[self.forma].nombre), ("monitor", &self.monitor), ("resolution_from_game", "false")], false);
         for b in [Barra::Escala, Barra::Fps, Barra::Fov, Barra::Estatica] { c = poner(&c, "Video", "=", &[(b.clave(), &self.barra(b).to_string())], false); }
         c = poner(&c, "Video", "=", &[("black_bars", texto(self.barras)), ("hide_cursor_keyboard", texto(self.ocultar_raton)), ("hide_cursor_gamepad", texto(self.ocultar_mando))], false);
+        c = poner(&c, "Input", "=", &[("mouse_camera", texto(self.raton_camara)), (Barra::Sensibilidad.clave(), &self.sensibilidad.to_string()), ("lightbar", texto(self.luz))], false);
         for (k, v) in INTROS.iter().zip(self.intros) { c = poner(&c, "Video", "=", &[(k, texto(v))], false); }
         poner(&c, "Video", "=", &[("show_fps_in_title", "true")], true)
     }
@@ -372,9 +381,11 @@ mod pruebas {
         a.resolucion = Some((2560, 1080));
         assert_eq!((a.barras, a.ocultar_raton, a.ocultar_mando), (true, false, true));
         (a.escala, a.fov, a.estatica, a.completa, a.barras, a.ocultar_raton, a.ocultar_mando) = (200, -7, 35, true, false, true, false);
+        assert_eq!((a.raton_camara, a.sensibilidad, a.luz), (false, 5, false));
+        (a.raton_camara, a.sensibilidad, a.luz) = (true, 8, true);
         assert_eq!(a.dibujo(&l), (5120, 2160));
         let t = a.a_texto("[Video]\nlanguage=es\n", &l);
-        for x in ["resolution=2560x1080", "aspect=21:9", "monitor=m3440", "render_scale=200", "fov=-7", "static=35", "black_bars=false", "hide_cursor_keyboard=true", "hide_cursor_gamepad=false", "fullscreen=true", "language=es"] { assert!(t.lines().any(|y| y == x), "{x} en {t}"); }
+        for x in ["resolution=2560x1080", "aspect=21:9", "monitor=m3440", "render_scale=200", "fov=-7", "static=35", "black_bars=false", "hide_cursor_keyboard=true", "hide_cursor_gamepad=false", "mouse_camera=true", "mouse_sensitivity=8", "lightbar=true", "fullscreen=true", "language=es"] { assert!(t.lines().any(|y| y == x), "{x} en {t}"); }
         assert!(leido(&t, "", &l) == a);
         // Una resolucion que la forma nueva no tiene vuelve a la automatica.
         a.poner_forma(&l, 0);

@@ -46,6 +46,9 @@ Everything is under `user\`. The launcher and the in-game tabs write the same fi
 | `language` | `en` `es` `fr` | |
 | `hide_cursor_keyboard`, `hide_cursor_gamepad` | `true` `false` | The aiming circle |
 | `intro_nintendo`, `intro_warnings`, `intro_developers` | `true` `false` | Startup screens to show |
+| `mouse_camera` | `true` `false` | `[Input]`. Off: the mouse aims like the Wii Remote. On: it turns the view, and the flashlight goes with it |
+| `mouse_sensitivity` | `1`–`10` | `[Input]`. How fast the view turns with `mouse_camera` |
+| `lightbar` | `true` `false` | `[Input]`. DualSense light: white flashlight, blue phone and frozen world, green dialing, flickering red flare, warm orange in the doctor's office, blinking red when grabbed. Off by default |
 
 ### Others
 

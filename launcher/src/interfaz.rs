@@ -18,7 +18,7 @@ use std::{cell::{Cell, RefCell}, path::PathBuf, time::Instant};
 use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Pagina { Inicio, Video, Audio, Controles, Configuracion, Construir, Avanzado }
+pub enum Pagina { Inicio, Video, Audio, Controles, Extras, Configuracion, Construir, Avanzado }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Menu { Idioma, Monitor, Forma, Resolucion, Salida, SalidaMando }
@@ -36,7 +36,7 @@ pub enum Accion {
     /// La casilla donde se escribe el numero de esa barra.
     Numero(Barra),
     Imagen, Preparar, DesdeCero, Cancelar, Jugar, JugarInicio,
-    Completa(bool), Vsync(bool), Filtro(bool), Suavizado(bool), Barras(bool), OcultarRaton(bool), OcultarMando(bool), Nieve(bool), Consola(bool), Intro(usize, bool), Guardar, Restablecer,
+    Completa(bool), Vsync(bool), Filtro(bool), Suavizado(bool), Barras(bool), OcultarRaton(bool), OcultarMando(bool), RatonCamara(bool), Luz(bool), Nieve(bool), Consola(bool), Intro(usize, bool), Guardar, Restablecer,
     /// Esperar a que se pulse la tecla nueva de esa funcion.
     Tecla(usize), TeclasDeFabrica,
     Atajo, VerJuego, VerPartidas, VerRegistro,
@@ -136,6 +136,7 @@ const I_MONITOR: &str = "M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V
 const I_ALTAVOZ: &str = "M11 5L6 9H2v6h4l5 4z M15.54 8.46a5 5 0 0 1 0 7.07 M19.07 4.93a10 10 0 0 1 0 14.14";
 const I_RUEDA: &str = "M9 12A3 3 0 1 0 15 12A3 3 0 1 0 9 12z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1 1.44 1.07H21a2 2 0 1 1 0 4h-.09c-.65.07-1.18.47-1.51 1z";
 const I_MANDO: &str = "M6 11L10 11 M8 9L8 13 M15 12L15.01 12 M18 10L18.01 10 M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z";
+const I_MAS: &str = "M12 4L12 20 M4 12L20 12";
 const I_GLOBO: &str = "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12z M2 12L22 12 M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z";
 const I_IZQ: &str = "M15 18L9 12L15 6";
 const I_DER: &str = "M9 18L15 12L9 6";
@@ -157,7 +158,7 @@ enum Estilo { Normal, Principal, Peligro }
 pub struct Ui<'a> {
     p: Pintor<'a>,
     e: &'a Estado,
-    fondo: &'a ID2D1Bitmap, // el fondo desenfocado, para lo que va detras de los cristales
+    cristales: RefCell<Vec<(Rect, f32)>>, // donde se ve el fondo desenfocado, y el radio de sus esquinas
     logo: Option<&'a ID2D1Bitmap>,
     ancho: f32,
     alto: f32,
@@ -175,11 +176,11 @@ pub const PIE: f32 = 72.0;
 pub const POMO: f32 = 8.0;
 
 impl<'a> Ui<'a> {
-    pub fn nueva(p: &Pintor<'a>, e: &'a Estado, fondo: &'a ID2D1Bitmap, logo: Option<&'a ID2D1Bitmap>, ancho: f32, alto: f32) -> Self {
-        Ui { p: p.clone(), e, fondo, logo, ancho, alto, midiendo: Cell::new(false), corte: Cell::new(rect(0.0, 0.0, ancho, alto)), zonas: Default::default(), ancla: Default::default(), contenido: Cell::new(0.0) }
+    pub fn nueva(p: &Pintor<'a>, e: &'a Estado, logo: Option<&'a ID2D1Bitmap>, ancho: f32, alto: f32) -> Self {
+        Ui { p: p.clone(), e, cristales: Default::default(), logo, ancho, alto, midiendo: Cell::new(false), corte: Cell::new(rect(0.0, 0.0, ancho, alto)), zonas: Default::default(), ancla: Default::default(), contenido: Cell::new(0.0) }
     }
 
-    pub fn pintar(self) -> (Vec<Zona>, f32) {
+    pub fn pintar(self) -> (Vec<Zona>, f32, Vec<(Rect, f32)>) {
         if self.e.pagina == Pagina::Inicio {
             self.inicio();
         } else {
@@ -191,7 +192,7 @@ impl<'a> Ui<'a> {
         self.menu();
         self.actualizacion();
         self.aviso();
-        (self.zonas.take(), self.contenido.get())
+        (self.zonas.take(), self.contenido.get(), self.cristales.take())
     }
 
     // --- Piezas ---
@@ -222,9 +223,15 @@ impl<'a> Ui<'a> {
         h
     }
 
+    /// Deja ver el fondo desenfocado, que se mueve: esta capa solo lleva lo que va encima.
+    fn desenfoque(&self, r: Rect, radio: f32) {
+        self.p.hueco(r, radio);
+        self.cristales.borrow_mut().push((r, radio));
+    }
+
     fn cristal(&self, r: Rect, radio: f32, color: Color, borde: Color) {
         if self.ve() {
-            self.p.cristal(self.fondo, r, radio);
+            self.desenfoque(r, radio);
             self.p.caja(r, radio, Relleno::Liso(color));
             self.p.borde(r, radio, 1.0, borde, false);
         }
@@ -358,7 +365,7 @@ impl<'a> Ui<'a> {
         let e = self.e;
         let w = lateral(e);
         self.p.recortado(rect(0.0, 0.0, w, self.alto), || {
-            self.p.cristal(self.fondo, rect(0.0, 0.0, w, self.alto), 0.0);
+            self.desenfoque(rect(0.0, 0.0, w, self.alto), 0.0);
             self.p.caja(rect(0.0, 0.0, w, self.alto), 0.0, Relleno::Liso(c(0x080c13, 0.84)));
         });
         self.p.linea(w - 0.5, 0.0, w - 0.5, self.alto, 1.0, BORDE);
@@ -379,7 +386,7 @@ impl<'a> Ui<'a> {
         self.p.linea(12.0, raya + 0.5, w - 13.0, raya + 0.5, 1.0, BORDE);
 
         let mut y = raya + 14.0;
-        for (pag, icono, nombre) in [(Pagina::Inicio, I_CASA, T::NavInicio), (Pagina::Video, I_MONITOR, T::NavVideo), (Pagina::Audio, I_ALTAVOZ, T::NavAudio), (Pagina::Controles, I_MANDO, T::NavControles), (Pagina::Configuracion, I_AJUSTES, T::NavConfig), (Pagina::Construir, I_LLAVE, T::NavConstruir), (Pagina::Avanzado, I_RUEDA, T::NavAvanzado)] {
+        for (pag, icono, nombre) in [(Pagina::Inicio, I_CASA, T::NavInicio), (Pagina::Video, I_MONITOR, T::NavVideo), (Pagina::Audio, I_ALTAVOZ, T::NavAudio), (Pagina::Controles, I_MANDO, T::NavControles), (Pagina::Extras, I_MAS, T::NavExtras), (Pagina::Configuracion, I_AJUSTES, T::NavConfig), (Pagina::Construir, I_LLAVE, T::NavConstruir), (Pagina::Avanzado, I_RUEDA, T::NavAvanzado)] {
             let r = rect(12.0, y, w - 25.0, 40.0);
             let (activa, s) = (e.pagina == pag, self.sobre(Accion::Ir(pag)));
             if activa {
@@ -397,11 +404,10 @@ impl<'a> Ui<'a> {
             y += 45.0;
         }
         if !e.plegado {
-            let y = self.alto - if e.act.puede { 118.5 } else { 76.5 };
+            let y = self.alto - if e.act.puede { 102.5 } else { 60.5 };
             self.p.linea(12.0, y, w - 13.0, y, 1.0, BORDE);
             self.p.texto(self.t(T::PieCopia), 20.0, y + 12.0, 200.0, letra(11.0, 600, SUAVE));
             self.p.texto("R5WEA4 (Wii USA)", 20.0, y + 28.0, 200.0, letra(11.0, 400, TENUE));
-            self.p.texto(self.t(T::PieSin), 20.0, y + 44.0, 200.0, letra(11.0, 400, TENUE));
         }
         if e.act.puede { self.boton_actualizar(rect(12.0, self.alto - 46.0, w - 25.0, 34.0)); }
     }
@@ -586,7 +592,7 @@ impl<'a> Ui<'a> {
         let e = self.e;
         let x = lateral(e);
         let r = rect(x, self.alto - PIE, self.ancho - x, PIE);
-        self.p.cristal(self.fondo, r, 0.0);
+        self.desenfoque(r, 0.0);
         self.p.caja(r, 0.0, Relleno::Liso(c(0x080c13, 0.90)));
         self.p.linea(r.x, r.y + 0.5, r.x + r.w, r.y + 0.5, 1.0, BORDE);
         self.zona(r, Accion::Nada, false);
@@ -712,6 +718,7 @@ impl<'a> Ui<'a> {
                 Pagina::Video => self.video(x, y, w),
                 Pagina::Audio => self.audio(x, y, w),
                 Pagina::Controles => self.controles(x, y, w),
+                Pagina::Extras => self.extras(x, y, w),
                 _ => self.avanzado(x, y, w),
             };
             let total = fin + self.e.scroll + 24.0;
@@ -1111,12 +1118,16 @@ impl<'a> Ui<'a> {
             }
             h - 6.0
         };
-        // Moverse a un lado y lo demas al otro; debajo, el movil y lo que no cambia.
-        let menus = |x: f32, y: f32, w: f32| {
-            let mut h = self.texto(self.t(T::MenusTitulo), x, y, w, letra(14.0, 700, BLANCO)) + 8.0;
-            for k in [T::MenusTexto, T::EscTexto, T::ClicTexto, T::ManoTexto, T::MandosTexto] { h += self.texto(self.t(k), x, y + h, w, letra(12.0, 400, SUAVE).lineas().interlinea(16.8)) + 8.0; }
-            h - 8.0
+        let raton = |x: f32, y: f32, w: f32| {
+            let a = &e.ajustes;
+            let mut h = self.texto(self.t(T::GrupoRaton), x, y, w, letra(14.0, 700, BLANCO)) + 3.0;
+            let (p, k) = (self.t(T::Puntero), self.t(T::Camara));
+            let l = letra(12.0, 600, SUAVE);
+            let wd = self.ancho_de(p, &l) + self.ancho_de(k, &l) + 59.0;
+            h += self.ajuste(x, y + h, w, self.t(T::LinternaRaton), self.t(T::LinternaRatonAyuda), false, wd, |d, cy| { self.doble(d, cy, (p, Accion::RatonCamara(false)), (k, Accion::RatonCamara(true)), a.raton_camara); 34.0 });
+            h + self.deslizador(x, y + h, w, T::Sensibilidad, self.t(T::SensibilidadAyuda), true, Barra::Sensibilidad, &a.sensibilidad.to_string()) - 5.0
         };
+        // Moverse a un lado y lo demas al otro; debajo, el movil y el raton.
         let fila = |y: f32, a: &dyn Fn(f32, f32, f32) -> f32, b: &dyn Fn(f32, f32, f32) -> f32| {
             let alto = self.mide(|| self.tarjeta(x, y, n, 0.0, a).max(self.tarjeta(x + n + 18.0, y, n, 0.0, b)));
             self.tarjeta(x, y, n, alto, a);
@@ -1124,7 +1135,13 @@ impl<'a> Ui<'a> {
             y + alto + 18.0
         };
         let y = fila(y, &grupo(T::GrupoMoverse, 0..7, &[]), &grupo(T::GrupoAcciones, 7..11, &[teclado::PAUSA, teclado::ESTADISTICAS]));
-        fila(y, &grupo(T::GrupoTelefono, 11..15, &[]), &menus) - 18.0
+        fila(y, &grupo(T::GrupoTelefono, 11..15, &[]), &raton) - 18.0
+    }
+
+    fn extras(&self, x: f32, y: f32, w: f32) -> f32 {
+        let a = &self.e.ajustes;
+        let y = y + self.titulo(x, y, w - 170.0, T::ExtrasAntetitulo, T::NavExtras, None) + 22.0;
+        y + self.tarjeta(x, y, w, 0.0, |x, y, w| self.ajuste(x, y - 5.0, w, "Lightbar Dualsense", self.t(T::LuzAyuda), true, 100.0, |d, cy| { self.doble(d, cy, ("OFF", Accion::Luz(false)), ("ON", Accion::Luz(true)), a.luz); 34.0 }) - 10.0)
     }
 
     /// Una funcion con su tecla, que se pulsa para cambiarla.

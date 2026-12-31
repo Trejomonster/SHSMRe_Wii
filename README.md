@@ -19,7 +19,7 @@
 </p>
 
 > **Bring your own disc.** You need your own dump of *Silent Hill: Shattered Memories* for Wii, **USA release (`R5WEA4`, revision 0)**.
-> This repository ships **no disc image, no game code, no game assets and no compiled game**, and does not help you obtain them. Everything game-specific is generated on your PC from your own copy.
+> This repository ships **no disc image, no game code, no game files and no compiled game**, and does not help you obtain them. Everything game-specific is generated on your PC from your own copy.
 
 ## What is this?
 
@@ -31,12 +31,12 @@ The highlights below; see [SETTINGS](docs/SETTINGS.md) for controls and every op
 
 - **Up to 240 FPS** at the original game speed, with a performance overlay (`F3`).
 - **Any screen:** `16:9`, `16:10`, `21:9` and `32:9` showing more of the scene, from 720p to 8K, with 50–200 % render scale, 16× anisotropic filtering, MSAA, FOV and static filter.
-- **Keyboard and mouse:** 1:1 aiming, remappable keys and full menu navigation. Wii gestures became buttons, sticks or mouse movement.
+- **Keyboard and mouse:** 1:1 aiming or free camera, remappable keys and full menu navigation. Wii gestures became buttons, sticks or mouse movement.
 - **DualSense, Xbox and Nintendo controllers:** on-screen buttons change with the device in use.
 - **DualSense speaker:** phone calls play through the controller (USB), or any audio device, with its own volume and gain.
 - **Photo mode:** free camera, angles, lens, depth of field, 13 filters and frames.
-- **Saved states:** `F5` saves, `F7` shows the last 20 with thumbnails.
-- **Settings inside the pause menu:** Video, Audio and Controls tabs, applied live.
+- **Saved states:** `F5` saves, `F7` shows the last 50 with thumbnails.
+- **Settings inside the pause menu:** Video, Audio, Controls and Extras tabs, applied live.
 - **Launcher:** checks your copy, builds the game and configures everything. Game in English, Spanish and French; launcher in six languages.
 
 | ![Up to 240 FPS, with a performance overlay](docs/images/240fps.jpg) | ![Sharper picture, up to 8K](docs/images/gameplay.jpg) |
@@ -119,4 +119,4 @@ When reporting a bug, attach `game.log` and your hardware. **Never** attach game
 
 [DolRecomp](https://github.com/ExpansionPak/DolRecomp) and [ModernGekko](https://github.com/ExpansionPak/ModernGekko) by ExpansionPak, [Dolphin](https://github.com/dolphin-emu/dolphin), and the projects in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). The PS2 version of this project is [SHSMRe](https://github.com/Trejomonster/SHSMRe).
 
-[GPL-3.0](LICENSE). *Silent Hill* is a trademark of Konami Digital Entertainment; the original game was developed by Climax Studios. Unofficial, non-commercial and not affiliated with either.
+[GPL-3.0](LICENSE). *Silent Hill* is a trademark of Konami Digital Entertainment; the original game was developed by Climax Studios. The screenshots here and in the launcher's background are from the game, and their rights belong to Konami. Unofficial, non-commercial and not affiliated with either.

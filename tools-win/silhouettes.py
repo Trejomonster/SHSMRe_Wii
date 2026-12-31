@@ -32,6 +32,8 @@ def fuente(tam):
 
 
 class Dibujo:
+    solo_mando = False  # sin gatillos ni rotulos
+
     def __init__(self, idioma="en"):
         self.rotulos = ROTULOS[idioma]
         self.svg = []
@@ -113,6 +115,8 @@ class Dibujo:
 
 def hombros(v, nombres):
     """El mando visto desde arriba: gatillos y botones superiores. nombres = (L2, L1, R2, R1)."""
+    if v.solo_mando:
+        return
     v.trazado("M285,34 L238,34 Q232,14 206,12 Q180,10 172,26 L164,62 Q162,84 178,84 L200,84 Q212,72 230,72 L285,72 "
               "L340,72 Q358,72 370,84 L392,84 Q408,84 406,62 L398,26 Q390,10 364,12 Q338,14 332,34 Z", CUERPO, BORDE, 2)
     for x, dos, uno in ((203, nombres[0], nombres[1]), (367, nombres[2], nombres[3])):
@@ -125,6 +129,8 @@ def hombros(v, nombres):
 
 def avisos(v, lista):
     """lista de (lado, y del rotulo, texto, trazado de la linea desde el boton)."""
+    if v.solo_mando:
+        return
     for lado, y, texto, linea in lista:
         fin = 148 if lado == "i" else 422
         v.trazado(f"M{linea} L{fin},{y}", None, "#3a2f10", 3)
@@ -241,8 +247,7 @@ def asimetrico(v, nombres, letras, nintendo=False):
         ("d", 226, "Look / Throw Off", "319,210 L319,226")])
 
 
-def dibujar(estilo, idioma="en"):
-    v = Dibujo(idioma)
+def dibujar_en(v, estilo):
     if estilo == "ps":
         dualsense(v)
     elif estilo == "xbox":
@@ -250,6 +255,11 @@ def dibujar(estilo, idioma="en"):
                    (("Y", "#f8c428"), ("B", "#f0503c"), ("A", "#6cc24a"), ("X", "#4a9ce8")))
     else:
         asimetrico(v, ("ZL", "L", "ZR", "R"), [(c, "#f0f1f4") for c in "XABY"], True)
+
+
+def dibujar(estilo, idioma="en"):
+    v = Dibujo(idioma)
+    dibujar_en(v, estilo)
     return v
 
 

@@ -19,7 +19,7 @@
 </p>
 
 > **Trae tu propia copia del disco.** Necesitas tu propio volcado de *Silent Hill: Shattered Memories* para Wii, **edición USA (`R5WEA4`, revisión 0)**.
-> Este repositorio **no incluye imágenes de disco, código del juego, assets ni el juego compilado**, y tampoco facilita obtenerlos. Todo lo específico del juego se genera en tu PC a partir de tu propia copia.
+> Este repositorio **no incluye imágenes de disco, código, archivos del juego ni el juego compilado**, y tampoco facilita obtenerlos. Todo lo específico del juego se genera en tu PC a partir de tu propia copia.
 
 ## ¿Qué es esto?
 
@@ -31,12 +31,12 @@ Resumen de funciones; consulta [SETTINGS](docs/SETTINGS.md) para los controles y
 
 - **Hasta 240 FPS** a la velocidad original del juego, con panel de rendimiento (`F3`).
 - **Cualquier pantalla:** `16:9`, `16:10`, `21:9` y `32:9` mostrando más escena, de 720p a 8K, con escala de renderizado del 50 al 200 %, filtrado anisotrópico 16×, MSAA, FOV y filtro de estática.
-- **Teclado y ratón:** puntería 1:1, teclas configurables y menús completos. Los gestos de Wii pasan a ser botones, joysticks o movimientos del ratón.
+- **Teclado y ratón:** puntería 1:1 o cámara libre, teclas configurables y menús completos. Los gestos de Wii pasan a ser botones, joysticks o movimientos del ratón.
 - **Mandos DualSense, Xbox y Nintendo:** los botones en pantalla cambian según lo que uses.
 - **Altavoz del DualSense:** las llamadas suenan en el mando (USB) o en cualquier salida de audio, con volumen y ganancia propios.
 - **Modo foto:** cámara libre, ángulos, lente, profundidad de campo, 13 filtros y marcos.
-- **Estados guardados:** `F5` guarda y `F7` muestra los 20 últimos con miniatura.
-- **Ajustes dentro del menú de pausa:** pestañas de Vídeo, Audio y Controles, con efecto inmediato.
+- **Estados guardados:** `F5` guarda y `F7` muestra los 50 últimos con miniatura.
+- **Ajustes dentro del menú de pausa:** pestañas de Vídeo, Audio, Controles y Extras, con efecto inmediato.
 - **Launcher:** comprueba tu copia, construye el juego y lo configura todo. Juego en inglés, español y francés; launcher en seis idiomas.
 
 | ![Hasta 240 FPS, con panel de rendimiento](docs/images/240fps.jpg) | ![Imagen más nítida, hasta 8K](docs/images/gameplay.jpg) |
@@ -119,4 +119,4 @@ Al informar de un fallo, adjunta `game.log` y tu hardware. **Nunca** adjuntes ar
 
 [DolRecomp](https://github.com/ExpansionPak/DolRecomp) y [ModernGekko](https://github.com/ExpansionPak/ModernGekko), de ExpansionPak, [Dolphin](https://github.com/dolphin-emu/dolphin) y los proyectos de [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md). La versión de PS2 de este proyecto es [SHSMRe](https://github.com/Trejomonster/SHSMRe).
 
-[GPL-3.0](LICENSE). *Silent Hill* es una marca de Konami Digital Entertainment; el juego original lo desarrolló Climax Studios. Proyecto no oficial, sin ánimo de lucro y sin relación con ninguno de los dos.
+[GPL-3.0](LICENSE). *Silent Hill* es una marca de Konami Digital Entertainment; el juego original lo desarrolló Climax Studios. Las capturas de esta página y las del fondo del launcher son del juego, y sus derechos pertenecen a Konami. Proyecto no oficial, sin ánimo de lucro y sin relación con ninguno de los dos.

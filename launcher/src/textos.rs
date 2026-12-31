@@ -53,13 +53,6 @@ textos! {
         "Copie personnelle requise",
         "Eigene Kopie erforderlich",
         "正規ソフトが必要";
-    PieSin:
-        "Sin archivos con copyright",
-        "No copyrighted files included",
-        "Sem arquivos protegidos",
-        "Aucun fichier protégé inclus",
-        "Keine geschützten Dateien",
-        "著作物ファイルは含みません";
     ConfigJuego:
         "Configuración del Juego",
         "Game Setup",
@@ -354,13 +347,6 @@ textos! {
         "Arrière-plan Animé",
         "Animierter Hintergrund",
         "ランチャー背景アニメーション";
-    NieveAyuda:
-        "Nieve y niebla invernal en el menú",
-        "Winter snow and mist effect",
-        "Efeito de neve e névoa invernal",
-        "Neige et brume hivernale dans le lanceur",
-        "Winterschnee und Nebel im Launcher",
-        "雪と霧のエフェクトを表示";
     Consola:
         "Mostrar Consola al Jugar",
         "Show Console When Playing",
@@ -403,13 +389,6 @@ textos! {
         "Avis Légal (Bring Your Own Game)",
         "Rechtlicher Hinweis (Bring Your Own Game)",
         "法的通知 (Bring Your Own Game)";
-    LegalTexto:
-        "Este proyecto no distribuye ni incluye ROMs, ISOs, BIOS ni archivos originales de Konami / Climax Studios. Es obligatorio proporcionar tu propia copia legítima de Silent Hill: Shattered Memories (R5WEA4 · Wii USA).",
-        "This project does not distribute ROMs, ISOs, BIOS, or original Konami / Climax Studios assets. You must provide your own legitimate copy of Silent Hill: Shattered Memories (R5WEA4 · Wii USA).",
-        "Este projeto não distribui ROMs, ISOs, BIOS nem arquivos originais da Konami / Climax Studios. É obrigatório fornecer sua própria cópia legítima de Silent Hill: Shattered Memories (R5WEA4 · Wii USA).",
-        "Ce projet ne distribue ni ROMs, ni ISOs, ni BIOS ni fichiers originaux de Konami / Climax Studios. Vous devez fournir votre propre copie légitime de Silent Hill: Shattered Memories (R5WEA4 · Wii USA).",
-        "Dieses Projekt enthält keine ROMs, ISOs, BIOS oder Originaldateien von Konami / Climax Studios. Du musst deine eigene legale Kopie von Silent Hill: Shattered Memories (R5WEA4 · Wii USA) bereitstellen.",
-        "本プロジェクトは ROM・ISO・BIOS および Konami / Climax Studios の著作物ファイルを一切配布しません。ご自身の正規 Silent Hill: Shattered Memories (R5WEA4 · Wii 北米版) をご用意ください。";
     EstadoListo:
         "Listo",
         "Ready",
@@ -662,6 +641,90 @@ textos! {
         "De même, avec une manette",
         "Dasselbe beim Spielen mit Controller",
         "コントローラーで遊ぶときの設定";
+    GrupoRaton:
+        "Ratón",
+        "Mouse",
+        "Mouse",
+        "Souris",
+        "Maus",
+        "マウス";
+    LegalTexto:
+        "Este proyecto no distribuye ni incluye ROMs, ISOs, BIOS ni archivos originales de Konami / Climax Studios. Es obligatorio proporcionar tu propia copia legítima de Silent Hill: Shattered Memories (R5WEA4 · Wii USA). Las imágenes de fondo del launcher son capturas del juego; sus derechos pertenecen a Konami.",
+        "This project does not distribute ROMs, ISOs, BIOS, or original Konami / Climax Studios files. You must provide your own legitimate copy of Silent Hill: Shattered Memories (R5WEA4 · Wii USA). The launcher's background pictures are screenshots of the game; their rights belong to Konami.",
+        "Este projeto não distribui ROMs, ISOs, BIOS nem arquivos originais da Konami / Climax Studios. É obrigatório fornecer sua própria cópia legítima de Silent Hill: Shattered Memories (R5WEA4 · Wii USA). As imagens de fundo do launcher são capturas do jogo; seus direitos pertencem à Konami.",
+        "Ce projet ne distribue ni ROMs, ni ISOs, ni BIOS ni fichiers originaux de Konami / Climax Studios. Vous devez fournir votre propre copie légitime de Silent Hill: Shattered Memories (R5WEA4 · Wii USA). Les images de fond du launcher sont des captures du jeu ; leurs droits appartiennent à Konami.",
+        "Dieses Projekt enthält keine ROMs, ISOs, BIOS oder Originaldateien von Konami / Climax Studios. Du musst deine eigene legale Kopie von Silent Hill: Shattered Memories (R5WEA4 · Wii USA) bereitstellen. Die Hintergrundbilder des Launchers sind Screenshots aus dem Spiel; die Rechte daran liegen bei Konami.",
+        "本プロジェクトは ROM・ISO・BIOS および Konami / Climax Studios の著作物ファイルを一切配布しません。ご自身の正規 Silent Hill: Shattered Memories (R5WEA4 · Wii 北米版) をご用意ください。ランチャーの背景画像はゲームのスクリーンショットであり、その権利は Konami に帰属します。";
+    NieveAyuda:
+        "Las imágenes se mueven y cambian, y cae nieve",
+        "The pictures move and change, and snow falls",
+        "As imagens se movem e mudam, e cai neve",
+        "Les images bougent et changent, et la neige tombe",
+        "Die Bilder bewegen sich und wechseln, und es schneit",
+        "画像が動いて切り替わり、雪が降ります";
+    NavExtras:
+        "Extras",
+        "Extras",
+        "Extras",
+        "Extras",
+        "Extras",
+        "エクストラ";
+    ExtrasAntetitulo:
+        "Añadidos de esta versión",
+        "Added in this version",
+        "Adições desta versão",
+        "Ajouts de cette version",
+        "Zusätze dieser Version",
+        "このバージョンの追加機能";
+    LinternaRaton:
+        "Linterna con ratón",
+        "Mouse flashlight",
+        "Lanterna com o mouse",
+        "Torche à la souris",
+        "Taschenlampe mit der Maus",
+        "マウスでのライト操作";
+    LinternaRatonAyuda:
+        "Puntero: apunta como el mando de Wii. Cámara: la vista gira con el ratón y la linterna la sigue",
+        "Pointer: aims like the Wii Remote. Camera: the view turns with the mouse and the flashlight follows it",
+        "Ponteiro: mira como o Wii Remote. Câmera: a visão gira com o mouse e a lanterna acompanha",
+        "Pointeur : vise comme la télécommande Wii. Caméra : la vue tourne avec la souris et la torche la suit",
+        "Zeiger: zielt wie die Wii-Fernbedienung. Kamera: Die Sicht dreht sich mit der Maus und die Lampe folgt",
+        "ポインター：Wii リモコンのように狙います。カメラ：マウスで視点が回り、ライトも一緒に動きます";
+    Puntero:
+        "Puntero",
+        "Pointer",
+        "Ponteiro",
+        "Pointeur",
+        "Zeiger",
+        "ポインター";
+    Camara:
+        "Cámara",
+        "Camera",
+        "Câmera",
+        "Caméra",
+        "Kamera",
+        "カメラ";
+    Sensibilidad:
+        "Sensibilidad de la cámara",
+        "Camera sensitivity",
+        "Sensibilidade da câmera",
+        "Sensibilité de la caméra",
+        "Kameraempfindlichkeit",
+        "カメラの感度";
+    SensibilidadAyuda:
+        "Cuánto gira la vista al mover el ratón en el modo Cámara",
+        "How much the view turns when the mouse moves in Camera mode",
+        "Quanto a visão gira ao mover o mouse no modo Câmera",
+        "De combien la vue tourne avec la souris en mode Caméra",
+        "Wie weit sich die Sicht im Kameramodus mit der Maus dreht",
+        "カメラモードでマウスを動かしたときの視点の回り方";
+    LuzAyuda:
+        "La luz del mando sigue a la linterna, la bengala, el teléfono, el consultorio y los monstruos",
+        "The controller's light follows the flashlight, flares, the phone, the doctor's office and the monsters",
+        "A luz do controle acompanha a lanterna, o sinalizador, o telefone, o consultório e os monstros",
+        "La lumière de la manette suit la torche, les fusées, le téléphone, le cabinet et les monstres",
+        "Das Licht des Controllers folgt Lampe, Leuchtfackel, Telefon, Praxis und Monstern",
+        "コントローラーのライトが懐中電灯、発炎筒、電話、診察室、敵に合わせて光ります";
     NavVideo:
         "Video",
         "Video",
@@ -921,48 +984,6 @@ textos! {
         "Téléphone",
         "Handy",
         "携帯電話";
-    MenusTitulo:
-        "Lo que no cambia",
-        "What stays the same",
-        "O que não muda",
-        "Ce qui ne change pas",
-        "Was gleich bleibt",
-        "変わらない操作";
-    MenusTexto:
-        "En los menús: flechas para elegir, Intro para confirmar, Esc para volver y Supr para borrar.",
-        "In menus: arrows to choose, Enter to confirm, Esc to go back and Delete to erase.",
-        "Nos menus: setas para escolher, Enter para confirmar, Esc para voltar e Delete para apagar.",
-        "Dans les menus : flèches pour choisir, Entrée pour confirmer, Échap pour revenir et Suppr pour effacer.",
-        "In Menüs: Pfeile zum Auswählen, Enter zum Bestätigen, Esc für Zurück und Entf zum Löschen.",
-        "メニュー: 矢印で選択、Enter で決定、Esc で戻る、Delete で消去。";
-    EscTexto:
-        "Durante una escena, la tecla de Pausa abre el menú, y desde ahí puedes omitirla. Los videos se omiten con Esc.",
-        "During a cutscene, the Pause key opens the menu, where you can skip it. Videos are skipped with Esc.",
-        "Durante uma cena, a tecla de Pausa abre o menu, onde você pode pulá-la. Os vídeos são pulados com Esc.",
-        "Pendant une scène, la touche Pause ouvre le menu, d'où vous pouvez la passer. Les vidéos se passent avec Échap.",
-        "In einer Szene öffnet die Pausetaste das Menü, in dem du sie überspringen kannst. Videos überspringt Esc.",
-        "シーン中はポーズキーでメニューを開き、そこからスキップできます。動画は Esc でスキップします。";
-    ClicTexto:
-        "El clic izquierdo también acciona. El ratón mira y, al moverlo de un lado a otro, te sacude a los enemigos.",
-        "Left click also performs actions. The mouse looks around and, moved from side to side, throws off enemies.",
-        "O clique esquerdo também aciona. O mouse olha e, movido de um lado para o outro, afasta os inimigos.",
-        "Le clic gauche sert aussi à agir. La souris sert à regarder et, en la bougeant d'un côté à l'autre, à se dégager des ennemis.",
-        "Linksklick löst ebenfalls Aktionen aus. Mit der Maus siehst du dich um; hin und her bewegt, schüttelt sie Gegner ab.",
-        "左クリックでもアクションできます。マウスで視点を動かし、左右に振ると敵を振りほどきます。";
-    ManoTexto:
-        "Con la mano en pantalla, mantén el clic izquierdo para coger, y Q o E para girar lo cogido.",
-        "With the hand on screen, hold left click to grab, and Q or E to turn what you hold.",
-        "Com a mão na tela, segure o clique esquerdo para pegar, e Q ou E para girar o objeto.",
-        "Avec la main à l'écran, maintenez le clic gauche pour saisir, et Q ou E pour tourner l'objet.",
-        "Mit der Hand im Bild: Linksklick halten zum Greifen, Q oder E dreht den Gegenstand.",
-        "手のカーソルでは、左クリック長押しでつかみ、Q か E で回します。";
-    MandosTexto:
-        "Los mandos siguen con sus controles. Con la mano: joystick izquierdo, A o ✕ para coger, y L1/R1 o LB/RB para girar.",
-        "Gamepads keep their controls. With the hand: left stick, A or ✕ to grab, and L1/R1 or LB/RB to turn.",
-        "Os controles continuam iguais. Com a mão: analógico esquerdo, A ou ✕ para pegar, e L1/R1 ou LB/RB para girar.",
-        "Les manettes gardent leurs commandes. Avec la main : stick gauche, A ou ✕ pour saisir, L1/R1 ou LB/RB pour tourner.",
-        "Controller behalten ihre Belegung. Mit der Hand: linker Stick, A oder ✕ zum Greifen, L1/R1 oder LB/RB zum Drehen.",
-        "コントローラーの操作は同じです。手のカーソルは左スティック、A か ✕ でつかみ、L1/R1 か LB/RB で回します。";
     FnAdelante:
         "Caminar adelante",
         "Walk forward",

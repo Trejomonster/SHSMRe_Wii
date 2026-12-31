@@ -360,6 +360,71 @@ impl Lector<'_> {
     }
 }
 
+/// Una imagen fuera de la grafica, para prepararla en cualquier hilo. BGRA, sin transparencia.
+pub struct Pixeles {
+    pub ancho: u32,
+    pub alto: u32,
+    datos: Vec<u8>,
+}
+impl Pixeles {
+    pub fn de(archivo: &[u8], ancho: u32) -> Win<Self> {
+        unsafe {
+            let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let flujo = wic.CreateStream()?;
+            flujo.InitializeFromMemory(archivo)?;
+            let marco = wic.CreateDecoderFromStream(&flujo, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+            Self::reducida(&wic, &marco.cast()?, ancho)
+        }
+    }
+
+    fn reducida(wic: &IWICImagingFactory, de: &IWICBitmapSource, ancho: u32) -> Win<Self> {
+        unsafe {
+            let (mut w, mut h) = (0, 0);
+            de.GetSize(&mut w, &mut h)?;
+            let alto = (ancho * h + w / 2) / w;
+            let e = wic.CreateBitmapScaler()?;
+            e.Initialize(de, ancho, alto, WICBitmapInterpolationModeFant)?;
+            let conv = wic.CreateFormatConverter()?;
+            conv.Initialize(&e, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+            let mut datos = vec![0; (ancho * alto * 4) as usize];
+            conv.CopyPixels(std::ptr::null(), ancho * 4, &mut datos)?;
+            Ok(Pixeles { ancho, alto, datos })
+        }
+    }
+
+    /// Pequena y muy desenfocada: al ampliarla no se le ve ningun borde.
+    pub fn desenfocada(&self, ancho: u32) -> Win<Self> {
+        let mut p = unsafe {
+            let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let b = wic.CreateBitmapFromMemory(self.ancho, self.alto, &GUID_WICPixelFormat32bppPBGRA, self.ancho * 4, &self.datos)?;
+            Self::reducida(&wic, &b.cast()?, ancho)?
+        };
+        const RADIO: i32 = 3;
+        let (w, h) = (p.ancho as i32, p.alto as i32);
+        // Tres medias seguidas de cada fila y de cada columna son casi una campana de Gauss.
+        for (largo, filas, paso, salto) in [(w, h, 4, w * 4), (h, w, w * 4, 4)].into_iter().cycle().take(6) {
+            let mut linea = vec![[0u32; 4]; largo as usize];
+            for f in 0..filas {
+                let en = |i: i32| (f * salto + i.clamp(0, largo - 1) * paso) as usize;
+                for i in 0..largo {
+                    for (k, s) in linea[i as usize].iter_mut().enumerate() {
+                        *s = (i - RADIO..=i + RADIO).map(|j| p.datos[en(j) + k] as u32).sum::<u32>();
+                    }
+                }
+                for i in 0..largo {
+                    for k in 0..4 { p.datos[en(i) + k] = ((linea[i as usize][k] + RADIO as u32) / (2 * RADIO as u32 + 1)) as u8; }
+                }
+            }
+        }
+        Ok(p)
+    }
+
+    pub fn mapa(&self, t: &ID2D1RenderTarget) -> Win<ID2D1Bitmap> {
+        let q = D2D1_BITMAP_PROPERTIES { pixelFormat: PIXEL, dpiX: 96.0, dpiY: 96.0 };
+        unsafe { t.CreateBitmap(D2D_SIZE_U { width: self.ancho, height: self.alto }, Some(self.datos.as_ptr() as _), self.ancho * 4, &q) }
+    }
+}
+
 /// Un lienzo donde se pinta: la ventana o una capa guardada.
 #[derive(Clone)]
 pub struct Pintor<'a> {
@@ -509,13 +574,32 @@ impl<'a> Pintor<'a> {
         unsafe { self.t.DrawBitmap(b, Some(&a.d2d()), opacidad, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, de.as_ref().map(|r| r as *const _)) }
     }
 
-    /// Rellena una caja redondeada con el trozo de `b` que le toca detras.
-    pub fn cristal(&self, b: &ID2D1Bitmap, r: Rect, radio: f32) {
+    /// Rellena cajas redondeadas, cada una con su opacidad, con el trozo de `b` que les toca detras.
+    pub fn cristales(&self, b: &ID2D1Bitmap, cajas: impl Iterator<Item = (Rect, f32, f32)>) {
         unsafe {
-            if let Ok(p) = self.t.CreateBitmapBrush(b, None, None) {
+            let q = D2D1_BITMAP_BRUSH_PROPERTIES { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR };
+            let Ok(p) = self.t.CreateBitmapBrush(b, Some(&q), None) else { return };
+            for (r, radio, opacidad) in cajas {
+                p.SetOpacity(opacidad);
                 self.t.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: radio, radiusY: radio }, &p);
             }
         }
+    }
+
+    /// Borra lo pintado en una caja redondeada, para que se vea lo que hay detras de la capa.
+    pub fn hueco(&self, r: Rect, radio: f32) {
+        let Ok(t) = self.t.cast::<ID2D1DeviceContext>() else { return };
+        unsafe {
+            t.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+            self.caja(r, radio, Relleno::Liso(c(0, 0.0)));
+            t.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        }
+    }
+
+    /// Lienzo aparte que ocupa lo mismo, pero con muchos menos pixeles. Es para lo desenfocado.
+    pub fn pequeno(&self, w: f32, h: f32, entre: f32) -> Win<ID2D1BitmapRenderTarget> {
+        let n = |x: f32| (x / entre).ceil().max(1.0) as u32;
+        unsafe { self.t.CreateCompatibleRenderTarget(Some(&D2D_SIZE_F { width: w, height: h }), Some(&D2D_SIZE_U { width: n(w), height: n(h) }), Some(&PIXEL), D2D1_COMPATIBLE_RENDER_TARGET_OPTIONS_NONE) }
     }
 
     pub fn recortado(&self, r: Rect, f: impl FnOnce()) {

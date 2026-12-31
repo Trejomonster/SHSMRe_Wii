@@ -402,21 +402,55 @@ CAMBIOS = [
         u32 ea = ctx->gpr[5] + (u32)(s32)(0);"""),
     # El giro tarda un poco en llegar a lo que pide la palanca, pero al soltarla se para en el acto.
     (0x8005DAF8, 'lfs     f3, 12(r3)', LEE, PALANCA % (LEE, """
+            if (mem_read32(ctx, 0x80002300u) == 2) PONER(12, VISTA(4));
             const f64 falta = VISTA(4) - VISTA(12), lejos = fabs(falta);
             const f64 paso = 3 * (f64)dolrecomp_f32_from_bits(mem_read32(ctx, 0x80491B40u)) * (lejos < 1 ? 1 : lejos > 2 ? 2 : lejos);
             value = lejos <= paso ? VISTA(4) : VISTA(12) + (falta < 0 ? -paso : paso);
             PONER(12, value);
             if (VISTA(4) == 0 && VISTA(8) == 0) value = 0;""")),
-    (0x8005DB08, 'lfs     f3, 8(r3)', LEE, PALANCA % (LEE, ' value = -VISTA(8);')),
+    # Con el raton en modo camara (0x80002300 a 2) no hay velocidad: gira justo lo que se mueve. El runtime suma
+    # en 0x80002368 y 0x80002374 lo que lleva movido a los lados y en vertical (2^32 es una vuelta); detras se
+    # guarda por donde se iba, y en 0x80002370 lo que toca girar en esta imagen.
+    (0x8005DB08, 'lfs     f3, 8(r3)', LEE, PALANCA % (LEE, """
+            value = -VISTA(8);
+            mem_write32(ctx, 0x80002370u, mem_read32(ctx, 0x80002368u) - mem_read32(ctx, 0x8000236Cu));
+            mem_write32(ctx, 0x8000236Cu, mem_read32(ctx, 0x80002368u));""")),
+    (0x800615B0, 'lfs     f12, 4528(r3)', LEE, PALANCA % (LEE, """
+            const s32 giro = (s32)mem_read32(ctx, 0x80002370u);
+            mem_write32(ctx, 0x80002370u, 0);
+            if (mem_read32(ctx, 0x80002300u) == 2 && giro) {
+                const f64 c = cos(giro * (3.14159265358979323846 / 2147483648.0)), s = sin(giro * (3.14159265358979323846 / 2147483648.0));
+                // Hacia donde mira y hacia donde debe mirar.
+                for (u32 v = ctx->gpr[3] + 4768; v <= ctx->gpr[3] + 4780; v += 12) {
+                    const f64 vx = dolrecomp_f32_from_bits(mem_read32(ctx, v)), vz = dolrecomp_f32_from_bits(mem_read32(ctx, v + 8));
+                    mem_write32(ctx, v, dolrecomp_f32_to_bits(vx * c + vz * s));
+                    mem_write32(ctx, v + 8, dolrecomp_f32_to_bits(vz * c - vx * s));
+                }
+                value = 1;
+            }""")),
+    (0x80061644, 'lfs     f11, 4532(r29)', LEE, PALANCA % (LEE, ' if (mem_read32(ctx, 0x80002300u) == 2) value = 0;')),
     # La altura de la vista se queda donde se deja.
     (0x801192AC, 'lfs     f7, 8(r3)', LEE, PALANCA % (LEE, """
-            f64 altura = VISTA(16) + VISTA(8) * 2 * ctx->ps[30].fpr;
+            f64 altura = VISTA(16);
+            const u32 modo = mem_read32(ctx, 0x80002300u);
+            if (modo == 2) {
+                const s32 sube = (s32)(mem_read32(ctx, 0x80002374u) - mem_read32(ctx, 0x80002378u));
+                const f64 bajo = dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[29] + 36));
+                const f64 alto = dolrecomp_f32_from_bits(mem_read32(ctx, ctx->gpr[29] + 40));
+                mem_write32(ctx, 0x80002378u, mem_read32(ctx, 0x80002374u));
+                if (bajo > 0 && alto > 0) {
+                    const f64 grados = altura * (altura < 0 ? bajo : alto) + sube * (180 / 2147483648.0);
+                    altura = grados / (grados < 0 ? bajo : alto);
+                }
+            } else {
+                altura += VISTA(8) * 2 * ctx->ps[30].fpr;
+            }
             altura = altura < -1 ? -1 : altura > 1 ? 1 : altura;
             PONER(16, altura);
-            mem_write32(ctx, 0x80002314u, 1);
+            mem_write32(ctx, 0x80002314u, modo);
             value = -altura;""")),
     # Y la camara va hasta ella a la velocidad de PS2, sin frenar al llegar.
-    (0x801192E4, 'lfs     f7, 44(r29)', LEE, PALANCA % (LEE, ' if (mem_read32(ctx, 0x80002314u)) value = 72;')),
+    (0x801192E4, 'lfs     f7, 44(r29)', LEE, PALANCA % (LEE, ' if (mem_read32(ctx, 0x80002314u)) value = mem_read32(ctx, 0x80002314u) == 2 ? 1e6 : 72;')),
     (0x801192F4, 'lfs     f7, 48(r29)', LEE, PALANCA % (LEE, """
             if (mem_read32(ctx, 0x80002314u)) value = 0;
             mem_write32(ctx, 0x80002314u, 0);""")),
@@ -554,6 +588,11 @@ CAMBIOS = [
             mem_write32(ctx, 0x93E00020u, 0);
         }
         ctx->gpr[3] = ctx->gpr[15] + (u32)(s32)(7588);"""),
+    # En 0x8000237C, si acaba de sonar una tecla del movil (del 8 al 19: asterisco, numeros y almohadilla).
+    # Lo borra el runtime, que con eso ilumina el mando.
+    (0x800ED31C, 'addi    r7, r3, 8104', 'ctx->gpr[7] = ctx->gpr[3] + (u32)(s32)(8104);',
+     """if (ctx->gpr[4] - 8 < 12) mem_write32(ctx, 0x8000237Cu, 1);
+        ctx->gpr[7] = ctx->gpr[3] + (u32)(s32)(8104);"""),
     # Modo foto (photo_camera.cpp). En 0x80002380: si esta abierto, media altura de lo que se ve a un metro (0: la del juego), si
     # la lente que viene es la de la camara, si se esconde la interfaz, y en 0x80002390 donde esta la camara.
     # En 0x800023D0, si la estatica se ve aun asi, y en 0x800023D4 el juego deja cual es la camara.

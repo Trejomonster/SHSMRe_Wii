@@ -18,6 +18,7 @@ mod canal;
 mod construir;
 mod dibujo;
 mod externo;
+mod fondo;
 mod huellas;
 mod interfaz;
 mod juego;
@@ -77,17 +78,18 @@ fn main() {
     } else if let Some(c) = tras("--construir") {
         consola::construir(&r, c.as_ref(), hay("--desde-cero"))
     } else {
-        // --pagina sirve para las capturas de prueba.
+        // --pagina y --foto sirven para las capturas de prueba.
         let p = match tras("--pagina").as_deref() {
             Some("configuracion") => interfaz::Pagina::Configuracion,
             Some("construir") => interfaz::Pagina::Construir,
             Some("video") => interfaz::Pagina::Video,
             Some("audio") => interfaz::Pagina::Audio,
             Some("controles") => interfaz::Pagina::Controles,
+            Some("extras") => interfaz::Pagina::Extras,
             Some("avanzado") => interfaz::Pagina::Avanzado,
             _ => interfaz::Pagina::Inicio,
         };
-        ventana::abrir(r, p).is_err() as i32
+        ventana::abrir(r, p, tras("--foto").and_then(|n| n.parse().ok())).is_err() as i32
     };
     std::process::exit(codigo);
 }

@@ -7,6 +7,7 @@ import math
 import os
 import sys
 from PIL import Image, ImageChops, ImageDraw, ImageFont
+import illustrations
 import silhouettes
 
 E = 4          # escala final: 1024x256
@@ -388,3 +389,5 @@ if __name__ == "__main__":
             vacia.save(f"{salida}/{nombre}@{estilo}.png")
     for nombre in SOBRAN:
         vacia.save(f"{salida}/{nombre}.png")
+    for nombre, im in illustrations.todas():
+        im.save(f"{salida}/{nombre}.png")

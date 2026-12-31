@@ -1,11 +1,12 @@
 //! La ventana: recibe el raton, el teclado y los avisos de los hilos, y decide cuando hay que pintar.
-//! Si nada cambia no se pinta nada; la nieve solo cae con la ventana delante y sin el juego abierto.
+//! Si nada cambia no se pinta nada; el fondo y la nieve solo se mueven con la ventana delante y sin el juego abierto.
 
 use crate::{
     actualizar,
     canal::{Aviso, Canal, WM_AVISO},
     construir,
     dibujo::*,
+    fondo::{velo, Fondo},
     frase,
     interfaz::{lateral, Accion, Actualiza, Escrito, Estado, Linea, Pagina, Ui, Zona, PIE, POMO},
     juego, pantalla, perfil,
@@ -39,10 +40,8 @@ const COPOS: usize = 85;
 
 struct Capas {
     rt: ID2D1HwndRenderTarget,
-    imagen: ID2D1Bitmap,
-    borrosa: ID2D1Bitmap,
     logo: ID2D1Bitmap,
-    fondo: Option<(bool, ID2D1Bitmap, ID2D1Bitmap)>, // inicio o no, nitido y desenfocado
+    velos: Option<([ID2D1Bitmap; 2], ID2D1BitmapRenderTarget)>, // el de Inicio y el de las demas, y el lienzo del fondo desenfocado
     ui: Option<ID2D1Bitmap>,
 }
 
@@ -56,7 +55,11 @@ struct Ventana {
     e: Estado,
     zonas: Vec<Zona>,
     contenido: f32,
+    cristales: Vec<(Rect, f32)>,
     copos: Vec<Copo>,
+    fondo: Fondo,
+    dentro: f32, // 0 en Inicio y 1 en las demas paginas, con su paso intermedio
+    lado: f32, // donde empieza el fondo: sigue al ancho del menu
     inicio: Instant,
     anterior: Instant,
     cambio: Instant, // de pagina, para que entre con suavidad
@@ -78,7 +81,7 @@ fn mirar(c: &Canal, ruta: PathBuf) {
     thread::spawn(move || c.mandar(Aviso::Copia(juego::verificar(&ruta))));
 }
 
-pub fn abrir(r: Rutas, pagina: Pagina) -> Win<()> {
+pub fn abrir(r: Rutas, pagina: Pagina, foto: Option<usize>) -> Win<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let clase = w!("ShatteredMemoriesWiiLauncher");
@@ -129,7 +132,8 @@ pub fn abrir(r: Rutas, pagina: Pagina) -> Win<()> {
             act: Actualiza { puede: actualizar::disponible(&r), ..Default::default() },
         };
         let ya = Instant::now();
-        let mut v = Ventana { h: hwnd, r, d: Dibujo::nuevo()?, capas: None, e, zonas: vec![], contenido: 0.0, copos, inicio: ya, anterior: ya, cambio: ya - Duration::from_secs(1), reloj: false, delante: true, pulsada: None, arrastra: None, y_jugar: false, relanzar: None, tx, rx };
+        let mut v = Ventana { h: hwnd, r, d: Dibujo::nuevo()?, capas: None, e, zonas: vec![], contenido: 0.0, cristales: vec![], copos, fondo: Fondo::nuevo(foto), dentro: (pagina != Pagina::Inicio) as u8 as f32, lado: 0.0, inicio: ya, anterior: ya, cambio: ya - Duration::from_secs(1), reloj: false, delante: true, pulsada: None, arrastra: None, y_jugar: false, relanzar: None, tx, rx };
+        v.lado = lateral(&v.e);
         v.refrescar();
         if v.e.act.puede {
             if actualizar::acabar(&v.r) { v.avisar(frase!(ActHecha, actualizar::VERSION), true); }
@@ -187,7 +191,7 @@ impl Ventana {
                 if wp.0 as u32 != SIZE_MINIMIZED {
                     let (w, h) = ((lp.0 & 0xffff) as u32, (lp.0 >> 16 & 0xffff) as u32);
                     if let Some(c) = &mut self.capas {
-                        if unsafe { c.rt.Resize(&windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U { width: w.max(1), height: h.max(1) }) }.is_err() { self.capas = None; } else { c.fondo = None; }
+                        if unsafe { c.rt.Resize(&windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_U { width: w.max(1), height: h.max(1) }) }.is_err() { self.soltar(); } else { c.velos = None; }
                     }
                 }
                 self.cambiar();
@@ -195,7 +199,7 @@ impl Ventana {
             }
             WM_DPICHANGED => {
                 let a = unsafe { &*(lp.0 as *const RECT) };
-                self.capas = None;
+                self.soltar();
                 let h = self.h;
                 // Cambiar de tamano vuelve a llamar aqui: se deja para cuando esto termine.
                 unsafe { let _ = SetWindowPos(h, None, a.left, a.top, a.right - a.left, a.bottom - a.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); }
@@ -345,10 +349,13 @@ impl Ventana {
 
     fn entrando(&self) -> bool { self.cambio.elapsed() < Duration::from_millis(180) }
 
+    fn se_mueve(&self) -> bool { self.e.ajustes.nieve && self.delante && !self.e.ocupado() }
+
+    fn destino(&self) -> f32 { (self.e.pagina != Pagina::Inicio) as u8 as f32 }
+
     fn poner_reloj(&mut self) {
         let visible = unsafe { !IsIconic(self.h).as_bool() };
-        let nieva = self.e.ajustes.nieve && self.delante && !self.e.ocupado();
-        let hace_falta = visible && (nieva || self.entrando()) || self.e.aviso.is_some();
+        let hace_falta = visible && (self.se_mueve() || self.entrando() || self.dentro != self.destino() || self.lado != lateral(&self.e)) || self.e.aviso.is_some();
         if hace_falta != self.reloj {
             self.reloj = hace_falta;
             self.anterior = Instant::now();
@@ -362,9 +369,15 @@ impl Ventana {
             self.cambiar();
         }
         // La velocidad de la nieve no depende de cuantas veces se pinte.
-        let k = self.anterior.elapsed().as_secs_f32().min(0.1) * 60.0;
+        let segundos = self.anterior.elapsed().as_secs_f32().min(0.1);
+        let k = segundos * 60.0;
         self.anterior = Instant::now();
-        if self.e.ajustes.nieve && self.delante && !self.e.ocupado() {
+        let falta = self.destino() - self.dentro;
+        self.dentro += falta.clamp(-segundos / 0.45, segundos / 0.45);
+        let falta = lateral(&self.e) - self.lado;
+        self.lado = if falta.abs() < 0.3 { lateral(&self.e) } else { self.lado + falta * (segundos * 9.0).min(1.0) };
+        if self.se_mueve() {
+            self.fondo.paso(segundos);
             for f in &mut self.copos {
                 f.x += f.vx * k;
                 f.y += f.vy * k;
@@ -378,11 +391,17 @@ impl Ventana {
 
     // --- Pintar ---
 
+    /// Lo que esta en la grafica ya no vale.
+    fn soltar(&mut self) {
+        self.capas = None;
+        self.fondo.soltar();
+    }
+
     fn pintar(&mut self) {
         if unsafe { IsIconic(self.h).as_bool() } { return; }
         // Si la grafica se reinicia, se vuelve a crear todo.
         if self.cuadro().is_err() {
-            self.capas = None;
+            self.soltar();
             unsafe { let _ = InvalidateRect(Some(self.h), None, false); }
         }
     }
@@ -393,36 +412,48 @@ impl Ventana {
             let mut r = RECT::default();
             unsafe { GetClientRect(self.h, &mut r)?; }
             let rt = self.d.ventana(self.h, r.right.max(1) as u32, r.bottom.max(1) as u32, self.escala() * 96.0)?;
-            let foto = include_bytes!("../assets/hero_bg.jpg");
             self.capas = Some(Capas {
-                imagen: self.d.imagen(&rt, foto, 0)?,
-                borrosa: self.d.imagen(&rt, foto, 84)?,
                 logo: self.d.imagen(&rt, include_bytes!("../assets/game_logo.png"), 0)?,
-                fondo: None, ui: None, rt,
+                velos: None, ui: None, rt,
             });
         }
         let c = self.capas.as_mut().unwrap();
         let p = Pintor { d: &self.d, t: c.rt.cast()? };
         let inicio = self.e.pagina == Pagina::Inicio;
-        if c.fondo.as_ref().is_none_or(|f| f.0 != inicio) {
-            let (a, b) = (&c.imagen, &c.borrosa);
-            c.fondo = Some((inicio, p.capa(|p| fondo(p, a, w, h, inicio))?, p.capa(|p| fondo(p, b, w, h, inicio))?));
+        let k = unsafe { let mut x = 0.0; let mut y = 0.0; c.rt.GetDpi(&mut x, &mut y); x / 96.0 };
+        self.fondo.cargar(&p.t, (w - self.lado) * k, h * k)?;
+        if c.velos.is_none() {
+            c.velos = Some(([p.capa(|p| velo(p, w, h, true))?, p.capa(|p| velo(p, w, h, false))?], p.pequeno(w, h, 5.0)?));
         }
-        let (_, nitido, borroso) = c.fondo.as_ref().unwrap();
         if c.ui.is_none() {
             let (mut zonas, mut alto) = (vec![], 0.0);
-            c.ui = Some(p.capa(|p| (zonas, alto) = Ui::nueva(p, &self.e, borroso, Some(&c.logo), w, h).pintar())?);
+            c.ui = Some(p.capa(|p| (zonas, alto, self.cristales) = Ui::nueva(p, &self.e, Some(&c.logo), w, h).pintar())?);
             self.zonas = zonas;
             self.contenido = alto;
             // Si la pagina ya no es tan larga, no puede quedar desplazada de mas.
             let tope = (alto - (h - PIE)).max(0.0);
             if !inicio && self.e.scroll > tope {
                 self.e.scroll = tope;
-                c.ui = Some(p.capa(|p| (self.zonas, self.contenido) = Ui::nueva(p, &self.e, borroso, None, w, h).pintar())?);
+                c.ui = Some(p.capa(|p| (self.zonas, self.contenido, self.cristales) = Ui::nueva(p, &self.e, None, w, h).pintar())?);
             }
         }
+        let (velos, vaho) = c.velos.as_ref().unwrap();
+        let todo = rect(0.0, 0.0, w, h);
+        let d = self.dentro * self.dentro * (3.0 - 2.0 * self.dentro);
+        let escena = |p: &Pintor, borrosa| {
+            self.fondo.pintar(p, self.lado, w, h, borrosa);
+            for (v, a) in velos.iter().zip([1.0 - d, d]) { if a > 0.0 { p.mapa(v, todo, None, a); } }
+        };
+        // Lo que se ve detras de los cristales, y fuera de Inicio un poco en todo lo demas.
+        let vaho = unsafe {
+            vaho.BeginDraw();
+            escena(&Pintor { d: &self.d, t: vaho.cast()? }, true);
+            vaho.EndDraw(None, None)?;
+            vaho.GetBitmap()?
+        };
         unsafe { c.rt.BeginDraw(); }
-        p.mapa(nitido, rect(0.0, 0.0, w, h), None, 1.0);
+        escena(&p, false);
+        if d > 0.0 { p.mapa(&vaho, todo, None, 0.6 * d); }
         if self.e.ajustes.nieve {
             for f in &self.copos { p.circulo(f.x * w, f.y * h, f.r, c_nieve(f.a)); }
         }
@@ -431,9 +462,12 @@ impl Ventana {
         let tapado = self.e.act.abierta;
         if inicio && tapado { Ui::boton_inicio(&p, &self.e, w, h, 0.0); }
         let t = self.cambio.elapsed().as_secs_f32() / 0.18;
-        if t < 1.0 && !tapado {
+        let entra = t < 1.0 && !tapado;
+        let lado = lateral(&self.e);
+        p.cristales(&vaho, self.cristales.iter().map(|&(r, radio)| (r, radio, if entra && r.x >= lado && (inicio || r.y < h - PIE) { t } else { 1.0 })));
+        if entra {
             // El centro entra con un fundido corto; el marco no se mueve.
-            let x = lateral(&self.e);
+            let x = lado;
             let centro = rect(x, 0.0, w - x, if inicio { h } else { h - PIE });
             p.mapa(ui, rect(centro.x, 4.0 * (1.0 - t), centro.w, centro.h), Some(centro), t);
             let barra = rect(0.0, 0.0, x, h);
@@ -743,6 +777,8 @@ impl Ventana {
             Accion::Barras(b) => self.e.ajustes.barras = b,
             Accion::OcultarRaton(b) => self.e.ajustes.ocultar_raton = b,
             Accion::OcultarMando(b) => self.e.ajustes.ocultar_mando = b,
+            Accion::RatonCamara(b) => self.e.ajustes.raton_camara = b,
+            Accion::Luz(b) => self.e.ajustes.luz = b,
             Accion::Nieve(b) => self.e.ajustes.nieve = b,
             Accion::Consola(b) => self.e.ajustes.consola = b,
             Accion::Intro(i, b) => self.e.ajustes.intros[i] = b,
@@ -879,23 +915,3 @@ impl Ventana {
 }
 
 const fn c_nieve(a: f32) -> Color { Color { r: 0.843, g: 0.941, b: 1.0, a } }
-
-/// La calle nevada con su oscurecido, distinto en Inicio y en las demas paginas.
-fn fondo(p: &Pintor, imagen: &ID2D1Bitmap, w: f32, h: f32, inicio: bool) {
-    let k = (w / 1344.0).max(h / 756.0) * 1.02;
-    p.mapa(imagen, rect((w - 1344.0 * k) / 2.0, (h - 756.0 * k) / 2.0, 1344.0 * k, 756.0 * k), None, 1.0);
-    let todo = rect(0.0, 0.0, w, h);
-    let n = |a: f32| c(0x070b11, a);
-    let cae = |a, b, z| p.caja(todo, 0.0, Relleno::Lineal(180.0, &[(0.0, n(a)), (if inicio { 0.48 } else { 0.45 }, n(b)), (1.0, z)]));
-    const R: f32 = std::f32::consts::SQRT_2;
-    if inicio {
-        p.caja(todo, 0.0, Relleno::Liso(c(0, 0.16)));
-        cae(0.18, 0.05, c(0x05090f, 0.86));
-        p.caja(todo, 0.0, Relleno::Radial(0.55, 0.32, 0.55 * R, 0.68 * R, &[(0.0, c(0x102030, 0.06)), (0.72, n(0.52))]));
-    } else {
-        p.caja(todo, 0.0, Relleno::Liso(c(0, 0.32)));
-        cae(0.45, 0.15, n(0.92));
-        p.caja(todo, 0.0, Relleno::Lineal(90.0, &[(0.0, n(0.94)), (0.45, n(0.72)), (1.0, n(0.56))]));
-        p.caja(todo, 0.0, Relleno::Radial(0.72, 0.35, 0.72 * R, 0.65 * R, &[(0.0, c(0x102030, 0.28)), (0.70, n(0.88))]));
-    }
-}
